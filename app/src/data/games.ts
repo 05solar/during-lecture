@@ -52,8 +52,19 @@ export type GlyphKey =
   | 'tsumego'
   | 'burger'
   | 'mask'
+  | 'cat'
 
 export const GAMES: GameMeta[] = [
+  {
+    id: 'catsort',
+    category: 'puzzle',
+    difficulty: 'normal',
+    title: '고양이 정렬',
+    tagline: '',
+    scoreUnit: '최고 점수',
+    icon: 'cat',
+    status: 'ready',
+  },
   {
     id: 'starbunny',
     category: 'arcade',

@@ -31,6 +31,12 @@ export default function GameGlyph({ name, size = 28 }: GameGlyphProps) {
 }
 
 const GLYPHS: Record<GlyphKey, JSX.Element> = {
+  cat: (
+    <>
+      <path d="M6 15V5l7 5h6l7-5v10c2 8-3 13-10 13S4 23 6 15Z" />
+      <path d="M11 17v2m10-2v2m-7 3 2 2 2-2M3 21h5m16 0h5" />
+    </>
+  ),
   grid: (
     <>
       <rect x="5" y="5" width="9" height="9" rx="1.5" />

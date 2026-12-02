@@ -28,7 +28,7 @@ export default function GameCard({ game, bestScore }: GameCardProps) {
       <div className="game-card__body">
         <div className="game-card__text">
           <h3 className="game-card__title">{game.title}</h3>
-          <p className="game-card__tagline">{game.tagline}</p>
+          {game.tagline && <p className="game-card__tagline">{game.tagline}</p>}
         </div>
         <div className="game-card__foot">
           <span className="game-card__best">
