@@ -15,17 +15,17 @@
 .gate-rush__actions svg { width: 19px; height: 19px; }
 .gate-rush__progress { position: absolute; top: 84px; left: 28px; right: 28px; height: 4px; background: #20394a20; border-radius: 8px; overflow: hidden; }
 .gate-rush__progress > span { display: block; height: 100%; background: #3979e2; transition: width .15s linear; }
-.gate-rush__progress i { position: absolute; width: 3px; height: 4px; background: #f3f9ef; left: 33.3%; top: 0; }
-.gate-rush__progress i:last-child { left: 66.6%; }
 .gate-rush__stats { position: absolute; top: 106px; left: 28px; right: 28px; display: flex; align-items: flex-start; justify-content: space-between; pointer-events: none; }
-.gate-rush__health { display: flex; gap: 6px; }
-.gate-rush__health svg { width: 21px; height: 21px; fill: #20394a20; stroke: #f9fff4; stroke-width: 1.2; }
-.gate-rush__health .filled { fill: #e76656; }
+.gate-rush__gate-count { display: flex; flex-direction: column; font-size: 12px; gap: 2px; }
+.gate-rush__gate-count strong { font-size: 19px; font-variant-numeric: tabular-nums; }
 .gate-rush__score { display: flex; flex-direction: column; align-items: flex-end; }
 .gate-rush__score > span { font-size: 10px; letter-spacing: .14em; font-weight: 800; }
 .gate-rush__score > strong { font-size: 27px; font-variant-numeric: tabular-nums; line-height: 1.3; }
 .gate-rush__boss { position: absolute; top: 107px; left: 50%; transform: translateX(-50%); width: min(36%, 300px); }
 .gate-rush__boss > div { display: flex; justify-content: space-between; font-size: 13px; font-weight: 800; margin-bottom: 5px; }
+.gate-rush__boss > div span { flex-shrink: 0; }
+.gate-rush__boss > div b { min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.gate-rush__boss > small { display: block; margin-top: 3px; font-size: 11px; text-align: center; }
 .gate-rush__boss progress { appearance: none; display: block; width: 100%; height: 8px; border: none; border-radius: 6px; overflow: hidden; background: #20394a20; }
 .gate-rush__boss progress::-webkit-progress-bar { background: #20394a20; }
 .gate-rush__boss progress::-webkit-progress-value { background: #ec765a; }
@@ -33,14 +33,15 @@
 .gate-rush__arsenal { position: absolute; bottom: 102px; left: 28px; pointer-events: none; }
 .gate-rush__arsenal > span { font-size: 10px; letter-spacing: .14em; font-weight: 850; }
 .gate-rush__arsenal > div { display: flex; align-items: baseline; gap: 5px; }
-.gate-rush__arsenal strong { font-size: 60px; letter-spacing: -.07em; line-height: 1.06; font-variant-numeric: tabular-nums; }
+.gate-rush__arsenal strong { font-size: clamp(26px, 4vw, 52px); letter-spacing: -.05em; line-height: 1.06; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gate-rush__arsenal { max-width: 48%; }
 .gate-rush__arsenal b { font-size: 16px; }
 .gate-rush__arsenal small { display: block; margin-top: 7px; font-size: 12px; font-weight: 650; }
 .gate-rush__next { position: absolute; right: 28px; bottom: 110px; text-align: right; pointer-events: none; }
 .gate-rush__next > span { font-size: 12px; font-weight: 650; }
 .gate-rush__next > b { display: flex; justify-content: flex-end; align-items: center; gap: 14px; font-size: 24px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .gate-rush__next i { width: 1px; height: 20px; background: #20394a35; }
-.gate-rush__notice { position: absolute; top: 31%; left: 50%; transform: translateX(-50%); padding: 9px 20px; border-radius: 8px; background: #20394a; color: #fff9e8; font-weight: 850; font-size: 22px; white-space: nowrap; pointer-events: none; }
+.gate-rush__notice { position: absolute; top: 31%; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); padding: 9px 20px; border-radius: 8px; background: #20394a; color: #fff9e8; font-weight: 850; font-size: 22px; text-align: center; overflow-wrap: anywhere; pointer-events: none; }
 .gate-rush__overlay { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; background: #a9c7cf38; padding: 80px 18px; }
 .gate-rush__dialog { width: 360px; max-width: 100%; padding: 30px 30px 25px; background: #f8fbf4f5; border: 1px solid #fff; border-radius: 12px; box-shadow: 0 12px 45px #20394a1c; text-align: center; }
 .gate-rush__eyebrow { font-size: 10px; letter-spacing: .18em; font-weight: 850; color: #557583; }
@@ -56,10 +57,11 @@
 .gate-rush__primary svg { width: 17px; height: 17px; }
 .gate-rush__mission { display: block; font-size: 11px; color: #71858d; margin-top: 16px; }
 .gate-rush__restart { border: 0; color: #59717b; background: none; margin-top: 16px; font-size: 14px; }
+.gate-rush__pause-actions { display: flex; justify-content: space-around; gap: 10px; }
 .gate-rush__results { display: flex; justify-content: space-between; padding: 16px 0 21px; border-top: 1px solid #dce5e2; gap: 8px; }
-.gate-rush__results > div { display: flex; flex-direction: column; gap: 7px; }
+.gate-rush__results > div { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
 .gate-rush__results span { font-size: 12px; color: #59717b; }
-.gate-rush__results strong { font-size: 25px; letter-spacing: -.04em; }
+.gate-rush__results strong { font-size: 25px; letter-spacing: -.04em; overflow-wrap: anywhere; }
 .gate-rush__results small { font-size: 13px; margin-left: 2px; }
 .gate-rush__controls { position: absolute; left: 28px; right: 28px; bottom: 22px; display: flex; align-items: center; justify-content: space-between; pointer-events: none; }
 .gate-rush__controls button { display: grid; place-items: center; height: 46px; width: 66px; border: 1px solid #ffffffaa; background: #f4faf4d9; color: #20394a; border-radius: 8px; pointer-events: auto; touch-action: none; user-select: none; }
@@ -78,12 +80,10 @@
   .gate-rush__sector > span { font-size: 10px; }
   .gate-rush__progress { top: 73px; left: 16px; right: 16px; }
   .gate-rush__stats { top: 92px; left: 16px; right: 16px; }
-  .gate-rush__health { gap: 3px; }
-  .gate-rush__health svg { width: 18px; height: 18px; }
   .gate-rush__score > strong { font-size: 22px; }
   .gate-rush__boss { top: 143px; width: 65%; }
   .gate-rush__arsenal { left: 16px; bottom: 100px; }
-  .gate-rush__arsenal strong { font-size: 44px; }
+  .gate-rush__arsenal strong { font-size: 30px; }
   .gate-rush__next { right: 16px; bottom: 108px; }
   .gate-rush__next > span { font-size: 11px; }
   .gate-rush__next > b { font-size: 21px; }

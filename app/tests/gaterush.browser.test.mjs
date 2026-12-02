@@ -27,10 +27,13 @@ test('home card opens a real WebGL canvas; ready and portrait screens fit', asyn
   await page.getByRole('button', { name: '달리기 시작', exact: true }).waitFor(); await page.clock.runFor(150)
   assert.equal(await page.locator('.gate-rush canvas').count(), 1)
   assert.ok(await page.locator('.gate-rush canvas').evaluate(c => !!c.getContext('webgl2')))
+  assert.equal(await page.locator('.gate-rush__health').count(), 0)
+  assert.equal(await page.locator('.gate-rush canvas').getAttribute('data-camera-height'), '19')
   await page.screenshot({ path: join(tmpdir(), 'gaterush-desktop-ready.png'), fullPage: true })
   for (const width of [390, 320, 768]) {
     await page.setViewportSize({ width, height: 844 }); await page.clock.runFor(100)
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+    await page.waitForFunction(height => document.querySelector('.gate-rush canvas')?.dataset.cameraHeight === height, width < 400 ? '23' : '19', { polling: 100 })
     const stage = await page.locator('.gate-rush__stage').boundingBox(), button = await page.getByRole('button', { name: '달리기 시작', exact: true }).boundingBox()
     assert.ok(button.x >= stage.x && button.x + button.width <= stage.x + stage.width, JSON.stringify({ width, stage, button }))
     assert.ok(button.y > stage.y && button.y + button.height < stage.y + stage.height)
@@ -75,7 +78,7 @@ test('WebGL unavailable shows an actionable fallback instead of a blank page', a
   assert.ok(await page.getByText('브라우저의 하드웨어 가속을', { exact: false }).isVisible())
 })
 
-test('a complete round renders bosses and saves its result across reloads', { timeout: 300000 }, async () => {
+test('continuous stages grow firepower past 48, increase gate counts and save a voluntarily ended run', { timeout: 300000 }, async () => {
   // Exercise the fixed-step simulation at a 30 Hz display rate on software WebGL.
   await page.addInitScript(() => {
     window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 1000 / 30)
@@ -86,30 +89,50 @@ test('a complete round renders bosses and saves its result across reloads', { ti
   const stage = page.locator('.gate-rush__stage')
   const bounds = await stage.boundingBox()
   let elapsed = 0, bossCaptured = false, armyCaptured = false
-  for (let i = 0; i < 300 && await stat('phase') === 'playing'; i++) {
+  let previousDistance = 0, previousStage = 1
+  for (let i = 0; i < 300 && await stat('phase') === 'playing' && Number(await stat('stage')) < 4; i++) {
     let target = 0
+    const next = await page.locator('.gate-rush__next').count() ? await page.locator('.gate-rush__next').innerText() : ''
+    const options = next.match(/[+×−÷]\d+/g), distance = Number(next.match(/(\d+)m/)?.[1] ?? 999)
+    const guns = BigInt(await stat('guns'))
+    const result = text => ({ '+': () => guns + BigInt(text.slice(1)), '×': () => guns * BigInt(text.slice(1)), '−': () => guns - BigInt(text.slice(1)), '÷': () => guns / BigInt(text.slice(1)) })[text[0]]()
+    if (options && distance < 40) target = result(options[0]) >= result(options[1]) ? -2.6 : 2.6
     if (await page.locator('.gate-rush__boss').count()) {
-      target = Math.sin((elapsed + 0.2) * 1.25) * 3.5
-      if (!bossCaptured && Number(await stat('distance')) > 192) {
+      if (Number(await page.locator('.gate-rush__boss').getAttribute('data-distance')) < 10) target = Math.sin(elapsed * 0.65) >= 0 ? -4.25 : 4.25
+      if (!bossCaptured && Number(await stat('distance')) > 140) {
         await page.screenshot({ path: join(tmpdir(), 'gaterush-boss.png'), fullPage: true }); bossCaptured = true
       }
-    } else {
-      const next = await page.locator('.gate-rush__next').count() ? await page.locator('.gate-rush__next').innerText() : ''
-      const options = next.match(/[+×−÷]\d+/g), distance = Number(next.match(/(\d+)m/)?.[1] ?? 999)
-      const guns = Number(await stat('guns'))
-      const result = text => ({ '+': () => guns + Number(text.slice(1)), '×': () => guns * Number(text.slice(1)), '−': () => guns - Number(text.slice(1)), '÷': () => Math.floor(guns / Number(text.slice(1))) })[text[0]]()
-      if (options && distance < 48) target = Math.min(48, result(options[0])) >= Math.min(48, result(options[1])) ? -2.6 : 2.6
     }
     const x = Number(await stat('x')), origin = bounds.x + bounds.width / 2, y = bounds.y + bounds.height * 0.65
     await page.mouse.move(origin, y); await page.mouse.down(); await page.mouse.move(origin + (target - x) / 16 * bounds.width, y)
     await page.clock.runFor(400); await page.mouse.up(); elapsed += 0.4
+    const currentDistance = Number(await stat('distance')), currentStage = Number(await stat('stage'))
+    assert.ok(currentDistance > previousDistance, 'Forward motion must never stop for a boss')
+    previousDistance = currentDistance
+    if (currentStage > previousStage) {
+      assert.ok((await page.locator('.gate-rush__gate-count').innerText()).includes(`/ ${currentStage + 2}`))
+      previousStage = currentStage
+    }
     if (i % 50 === 0) console.log(`Gate Rush full round: ${await stat('distance')}m, ${await stat('guns')} guns, ${await stat('phase')}`)
-    if (!armyCaptured && Number(await stat('guns')) >= 40) { await page.screenshot({ path: join(tmpdir(), 'gaterush-army.png'), fullPage: true }); armyCaptured = true }
+    if (!armyCaptured && BigInt(await stat('guns')) > 144n) {
+      assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-gun-models')) > 48)
+      assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-formation-width')) > 6)
+      await page.screenshot({ path: join(tmpdir(), 'gaterush-army.png'), fullPage: true }); armyCaptured = true
+    }
   }
-  assert.equal(await stat('phase'), 'won')
+  assert.equal(await stat('phase'), 'playing'); assert.equal(await stat('stage'), '4')
   assert.ok(bossCaptured); assert.ok(armyCaptured)
+  assert.ok(BigInt(await stat('guns')) > 48n)
+  assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-label-textures')) < 100)
+  await page.keyboard.press('p')
+  await page.setViewportSize({ width: 320, height: 844 }); await page.clock.runFor(100)
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
+  await page.getByRole('button', { name: '계속 달리기', exact: true }).click(); await page.clock.runFor(100)
+  await page.screenshot({ path: join(tmpdir(), 'gaterush-mobile-army.png'), fullPage: true })
+  await page.keyboard.press('p'); await page.getByRole('button', { name: '기록 마치기', exact: true }).click(); await page.clock.runFor(100)
+  assert.equal(await stat('phase'), 'lost')
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('minigame-arcade:best-scores') ?? '{}').gaterush)
-  assert.ok(saved > 10000)
+  assert.ok(saved > 5000)
   await page.screenshot({ path: join(tmpdir(), 'gaterush-result.png'), fullPage: true })
   await page.reload(); await page.getByRole('button', { name: '달리기 시작', exact: true }).waitFor()
   assert.equal(Number((await page.locator('.game-page__best-value').innerText()).replaceAll(',', '')), saved)

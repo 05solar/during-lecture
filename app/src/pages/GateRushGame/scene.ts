@@ -1,6 +1,6 @@
 // Three.js scene, shared geometry, bounded instance pools, and explicit GPU cleanup.
 import * as THREE from 'three'
-import { formation, gateLabel, MAX_GUNS, type RushState } from './engine'
+import { formation, formationLayout, formatCount, gateLabel, type RushState } from './engine'
 
 export function createScene(host: HTMLElement) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
@@ -27,7 +27,7 @@ export function createScene(host: HTMLElement) {
   const geometries: THREE.BufferGeometry[] = []
   const textures: THREE.Texture[] = []
   const materials: THREE.Material[] = []
-  const labelMaterials = new Map<string, THREE.SpriteMaterial>()
+  const labelMaterials = new Set<THREE.SpriteMaterial>()
   const box = new THREE.BoxGeometry(1, 1, 1); geometries.push(box)
   const sphere = new THREE.SphereGeometry(1, 10, 8); geometries.push(sphere)
   const cylinder = new THREE.CylinderGeometry(1, 1, 1, 12); geometries.push(cylinder)
@@ -45,17 +45,27 @@ export function createScene(host: HTMLElement) {
     parent.add(object); return object
   }
   function label(text: string, color = '#ffffff', width = 3.6, height = 1.6) {
-    const key = text + color
-    const cached = labelMaterials.get(key)
-    if (cached) { const sprite = new THREE.Sprite(cached); sprite.scale.set(width, height, 1); return sprite }
     const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 192
     const ctx = canvas.getContext('2d')!
-    ctx.font = '900 138px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.font = `900 ${text.length > 6 ? 74 : text.length > 4 ? 100 : 138}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     ctx.fillStyle = color; ctx.fillText(text, 256, 103)
-    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; textures.push(texture)
-    const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false, toneMapped: false }); materials.push(material)
-    labelMaterials.set(key, material)
-    const sprite = new THREE.Sprite(material); sprite.scale.set(width, height, 1); return sprite
+    const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace
+    const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false, toneMapped: false }); labelMaterials.add(material)
+    const sprite = new THREE.Sprite(material); sprite.scale.set(width, height, 1); sprite.userData.text = text; return sprite
+  }
+  function updateLabel(sprite: THREE.Sprite, text: string) {
+    if (sprite.userData.text === text) return
+    const canvas = sprite.material.map!.image as HTMLCanvasElement, ctx = canvas.getContext('2d')!
+    ctx.clearRect(0, 0, 512, 192); ctx.font = `900 ${text.length > 6 ? 74 : text.length > 4 ? 100 : 138}px system-ui, sans-serif`
+    ctx.fillText(text, 256, 103); sprite.material.map!.needsUpdate = true; sprite.userData.text = text
+  }
+  function removeObject(object: THREE.Object3D) {
+    object.traverse(child => {
+      if (child instanceof THREE.Sprite && labelMaterials.has(child.material)) {
+        child.material.map?.dispose(); child.material.dispose(); labelMaterials.delete(child.material)
+      }
+    })
+    scene.remove(object)
   }
   // A suspended causeway, with visibly moving seams and side scenery.
   mesh(scene, box, palette.water, 0, -2.5, -40, 240, 0.5, 240, false)
@@ -83,7 +93,7 @@ export function createScene(host: HTMLElement) {
   }
   const player = new THREE.Group(); scene.add(player)
   const plate = mesh(player, cylinder, palette.blue, 0, 0.18, 0.9, 1.65, 0.24, 2.3)
-  mesh(player, cylinder, palette.dark, 0, 0.08, 0.9, 1.5, 0.15, 2.1)
+  const underPlate = mesh(player, cylinder, palette.dark, 0, 0.08, 0.9, 1.5, 0.15, 2.1)
   const leader = new THREE.Group(); player.add(leader)
   mesh(leader, box, palette.blue, 0, 0.63, 1.8, 0.58, 0.7, 0.4)
   mesh(leader, sphere, palette.white, 0, 1.23, 1.8, 0.38, 0.39, 0.36)
@@ -97,7 +107,7 @@ export function createScene(host: HTMLElement) {
     { geometry: box, material: palette.cyan, y: 0.72, z: -0.73, scale: [0.18, 0.18, 0.12] },
     { geometry: sphere, material: palette.yellow, y: 0.73, z: -0.88, scale: [0.15, 0.15, 0.3] },
   ].map((part, index) => {
-    const instances = new THREE.InstancedMesh(part.geometry, part.material, MAX_GUNS)
+    const instances = new THREE.InstancedMesh(part.geometry, part.material, 64)
     instances.frustumCulled = false; instances.castShadow = index < 4; instances.receiveShadow = index < 4
     player.add(instances); return { ...part, instances }
   })
@@ -125,7 +135,7 @@ export function createScene(host: HTMLElement) {
     }
     scene.add(group); gates.set(gate.id, group); return group
   }
-  function buildEnemy(boss: boolean, sector: number) {
+  function buildEnemy(boss: boolean) {
     const group = new THREE.Group(), body = new THREE.Group(); group.add(body)
     mesh(body, box, palette.orange, 0, 0.8, 0, 0.8, 0.85, 0.7)
     mesh(body, box, palette.dark, 0, 1.2, 0.13, 0.83, 0.3, 0.6)
@@ -142,14 +152,14 @@ export function createScene(host: HTMLElement) {
         mesh(body, box, palette.yellow, x, 1.25, 0.7, 0.26, 0.26, 0.13)
         const fin = mesh(body, box, palette.orange, x, 1.65, -0.2, 0.16, 0.7, 0.4); fin.rotation.z = -x * 0.4
       }
-      const tag = label(`0${sector + 1}`, '#ffdf8a', 0.8, 0.35); tag.position.set(0, 1.7, 0); group.add(tag)
     } else group.scale.setScalar(1.3)
+    const tag = label('', '#20394a', boss ? 1.6 : 1.25, boss ? 0.48 : 0.45)
+    tag.position.set(0, boss ? 2.05 : 1.8, 0); group.add(tag); group.userData.hpLabel = tag
     scene.add(group); return group
   }
   const bulletGeo = new THREE.BoxGeometry(0.085, 0.085, 0.65); geometries.push(bulletGeo)
   const bulletMat = new THREE.MeshBasicMaterial({ color: '#f9e9a0', toneMapped: false }); materials.push(bulletMat)
-  const bullets = new THREE.InstancedMesh(bulletGeo, bulletMat, 700); bullets.frustumCulled = false; scene.add(bullets)
-  const hazards = new THREE.InstancedMesh(sphere, palette.orange, 80); hazards.frustumCulled = false; scene.add(hazards)
+  let bullets = new THREE.InstancedMesh(bulletGeo, bulletMat, 256); bullets.frustumCulled = false; scene.add(bullets)
   const particleMat = new THREE.MeshBasicMaterial({ color: '#ffffff' }); materials.push(particleMat)
   const particles = new THREE.InstancedMesh(box, particleMat, 240); particles.frustumCulled = false; scene.add(particles)
   const dummy = new THREE.Object3D(), color = new THREE.Color()
@@ -159,8 +169,9 @@ export function createScene(host: HTMLElement) {
     renderer.setSize(w, h); camera.aspect = w / h
     // Keep the complete two-lane road in portrait and landscape.
     camera.fov = camera.aspect < 0.7 ? 57 : 48
-    camera.position.set(0, camera.aspect < 0.7 ? 27 : 23, camera.aspect < 0.7 ? 26 : 23)
-    camera.lookAt(0, 0, -17); camera.updateProjectionMatrix()
+    camera.position.set(0, camera.aspect < 0.7 ? 23 : 19, camera.aspect < 0.7 ? 26 : 23)
+    camera.lookAt(0, 0.5, -20); camera.updateProjectionMatrix()
+    renderer.domElement.dataset.cameraHeight = String(camera.position.y)
   }
   const observer = new ResizeObserver(resize); observer.observe(host); resize()
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -168,46 +179,60 @@ export function createScene(host: HTMLElement) {
     seams.position.z = g.distance % 4.5 + 8
     decor.forEach((object, i) => { object.position.z = 15 - ((i * 7.2 + 115 - g.distance % 115) % 115) })
     player.position.x = g.x
-    player.visible = !(g.invincible > 0 && Math.floor(g.time * 12) % 2)
     player.position.y = reducedMotion.matches ? 0 : Math.sin(g.time * 10) * 0.035
-    plate.scale.z = Math.max(1.1, Math.ceil(g.guns / 6) * 0.26 + 0.65)
-    leader.position.z = Math.max(0, Math.ceil(g.guns / 6) * 0.48 - 1.4)
+    const layout = formationLayout(g.guns), depth = Math.max(1.4, layout.rows * layout.spacing * 1.1)
+    plate.scale.set(Math.max(0.8, layout.width / 2 + 0.25), 0.24, depth / 2 + 0.65)
+    plate.position.z = depth / 2
+    underPlate.scale.set(plate.scale.x * 0.95, 0.15, plate.scale.z * 0.95); underPlate.position.z = plate.position.z
+    leader.position.z = Math.max(0, depth - 1.25)
+    renderer.domElement.dataset.formationWidth = layout.width.toFixed(3)
+    renderer.domElement.dataset.gunModels = String(layout.count)
     gunParts.forEach((part, index) => {
-      part.instances.count = g.guns
+      if (part.instances.instanceMatrix.count < layout.count) {
+        player.remove(part.instances); part.instances.dispose()
+        part.instances = new THREE.InstancedMesh(part.geometry, part.material, 2 ** Math.ceil(Math.log2(layout.count)))
+        part.instances.frustumCulled = false; part.instances.castShadow = index < 4; part.instances.receiveShadow = index < 4; player.add(part.instances)
+      }
+      part.instances.count = layout.count
       part.instances.visible = index < 4 || (g.phase === 'playing' && g.fireIn > 0.175 && !reducedMotion.matches)
-      for (let i = 0; i < g.guns; i++) {
-        const offset = formation(i, g.guns)
-        dummy.position.set(offset.x, part.y, offset.back + part.z + (g.fireIn > 0.16 ? 0.07 : 0))
-        dummy.scale.set(part.scale[0], part.scale[1], part.scale[2]); dummy.rotation.set(0, 0, 0); dummy.updateMatrix()
+      for (let i = 0; i < layout.count; i++) {
+        const offset = formation(i, layout), scale = layout.scale
+        dummy.position.set(offset.x, part.y * scale + 0.2, offset.back + part.z * scale + (g.fireIn > 0.16 ? 0.07 * scale : 0))
+        dummy.scale.set(part.scale[0] * scale, part.scale[1] * scale, part.scale[2] * scale); dummy.rotation.set(0, 0, 0); dummy.updateMatrix()
         part.instances.setMatrixAt(i, dummy.matrix)
       }
       part.instances.instanceMatrix.needsUpdate = true
     })
+    const gateIds = new Set(g.gates.map(gate => gate.id))
+    for (const [id, object] of gates) if (!gateIds.has(id)) { removeObject(object); gates.delete(id) }
     for (const gate of g.gates) {
+      if (gate.at - g.distance > 88) continue
       const object = gates.get(gate.id) ?? buildGate(gate)
       object.position.z = g.distance - gate.at
       object.visible = !gate.passed && gate.at - g.distance < 88
     }
     const ids = new Set(g.enemies.map(e => e.id))
-    for (const [id, object] of enemies) if (!ids.has(id)) { scene.remove(object); enemies.delete(id) }
+    for (const [id, object] of enemies) if (!ids.has(id)) { removeObject(object); enemies.delete(id) }
     for (const enemy of g.enemies) {
       let object = enemies.get(enemy.id)
-      if (!object) { object = buildEnemy(enemy.boss, enemy.sector); enemies.set(enemy.id, object) }
+      if (!object) { object = buildEnemy(enemy.boss); enemies.set(enemy.id, object) }
       object.position.set(enemy.x, 0, g.distance - enemy.at)
       object.rotation.z = reducedMotion.matches ? 0 : Math.sin(g.time * (enemy.boss ? 4 : 10) + enemy.id) * 0.045
       object.children[0].position.y = enemy.flash > 0 ? 0.08 : 0
+      if (g.time >= (object.userData.nextLabel ?? 0)) {
+        updateLabel(object.userData.hpLabel, formatCount(enemy.hp)); object.userData.nextLabel = g.time + 0.12
+      }
     }
-    bullets.count = Math.min(g.bullets.length, 700)
+    if (bullets.instanceMatrix.count < g.bullets.length) {
+      scene.remove(bullets); bullets.dispose()
+      bullets = new THREE.InstancedMesh(bulletGeo, bulletMat, 2 ** Math.ceil(Math.log2(g.bullets.length))); bullets.frustumCulled = false; scene.add(bullets)
+    }
+    bullets.count = g.bullets.length
     for (let i = 0; i < bullets.count; i++) {
       const b = g.bullets[i]; dummy.position.set(b.x, 0.73, g.distance - b.at)
       dummy.scale.set(1, 1, 1); dummy.rotation.set(0, -Math.atan2(b.vx, 62), 0); dummy.updateMatrix(); bullets.setMatrixAt(i, dummy.matrix)
     }
     bullets.instanceMatrix.needsUpdate = true
-    hazards.count = Math.min(g.hazards.length, 80)
-    for (let i = 0; i < hazards.count; i++) {
-      const h = g.hazards[i]; dummy.position.set(h.x, 0.55, g.distance - h.at); dummy.scale.setScalar(0.4); dummy.rotation.set(0, 0, 0); dummy.updateMatrix(); hazards.setMatrixAt(i, dummy.matrix)
-    }
-    hazards.instanceMatrix.needsUpdate = true
     particles.count = reducedMotion.matches ? 0 : Math.min(g.particles.length, 240)
     for (let i = 0; i < particles.count; i++) {
       const p = g.particles[i]; dummy.position.set(p.x, Math.max(0.1, p.y), g.distance - p.at); dummy.scale.setScalar(Math.min(0.18, p.life * 0.4)); dummy.rotation.set(p.life * 8, p.life * 3, 0); dummy.updateMatrix()
@@ -215,13 +240,15 @@ export function createScene(host: HTMLElement) {
     }
     particles.instanceMatrix.needsUpdate = true
     if (particles.instanceColor) particles.instanceColor.needsUpdate = true
+    renderer.domElement.dataset.labelTextures = String(labelMaterials.size)
     renderer.render(scene, camera)
   }
   function dispose() {
     observer.disconnect(); renderer.setAnimationLoop(null)
     geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose())
+    labelMaterials.forEach(m => { m.map?.dispose(); m.dispose() }); labelMaterials.clear()
     gunParts.forEach(part => part.instances.dispose())
-    bullets.dispose(); hazards.dispose(); particles.dispose(); sun.shadow.dispose()
+    bullets.dispose(); particles.dispose(); sun.shadow.dispose()
     renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove()
   }
   return { render, dispose, renderer }

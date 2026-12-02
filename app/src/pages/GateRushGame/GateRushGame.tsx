@@ -2,16 +2,18 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import GamePage from '../../components/GamePage/GamePage'
 import { submitScore } from '../../lib/scoreStore'
-import { COURSE_LENGTH, createRun, FIXED_STEP, gateLabel, stepRun, type RushState } from './engine'
+import { createRun, FIXED_STEP, formatCount, gateLabel, stepRun, type RushState } from './engine'
 import { createScene } from './scene'
 import './GateRushGame.css'
 
 function snapshot(g: RushState) {
   const boss = g.enemies.find(e => e.boss && e.at - g.distance < 65)
   const gate = g.gates.find(gate => !gate.passed)
-  return { phase: g.phase, guns: g.guns, hp: g.hp, score: g.score, distance: g.distance, peak: g.peak, kills: g.kills,
+  return { phase: g.phase, guns: g.guns, score: g.score, distance: g.distance, peak: g.peak, kills: g.kills,
+    stage: g.stage.index + 1, gates: g.stage.gates.length, passed: g.stage.gates.filter(gate => gate.passed).length,
+    progress: Math.round((g.distance - g.stage.start) / (g.stage.end - g.stage.start) * 100),
     bosses: g.bosses, time: g.time, x: g.x, notice: g.noticeTime > 0 ? g.notice : '',
-    boss: boss ? { hp: boss.hp, max: boss.maxHp, sector: boss.sector } : null,
+    boss: boss ? { hp: boss.hp, percent: Number(boss.hp * 100n / boss.maxHp), sector: boss.sector, distance: Math.ceil(boss.at - g.distance) } : null,
     gate: gate ? { left: gateLabel(gate.left), right: gateLabel(gate.right), distance: Math.ceil(gate.at - g.distance) } : null }
 }
 export default function GateRushGame() {
@@ -52,7 +54,7 @@ export default function GateRushGame() {
       setError('3D 화면을 열 수 없어요. 브라우저의 하드웨어 가속을 켜거나 다른 브라우저에서 다시 시도해 주세요.')
       return
     }
-    let previous = 0, accumulator = 0, lastUI = 0, saved = false, previousShot = 0, previousHit = 0
+    let previous = 0, accumulator = 0, lastUI = 0, saved = false, savedStage = 0, previousShot = 0, previousHit = 0
     view.renderer.setAnimationLoop((now: number) => {
       const elapsed = previous ? Math.min((now - previous) / 1000, 0.1) : 0; previous = now
       const g = game.current
@@ -64,7 +66,12 @@ export default function GateRushGame() {
         }
         saved = false
       } else accumulator = 0
-      if (g.phase === 'won' || g.phase === 'lost') {
+      if (g.distance < 1) savedStage = 0
+      if (g.stage.index > savedStage) {
+        try { submitScore('gaterush', g.score) } catch { /* Storage is optional. */ }
+        savedStage = g.stage.index
+      }
+      if (g.phase === 'lost') {
         if (!saved) { try { submitScore('gaterush', g.score) } catch { /* A storage failure must not hide the result. */ } saved = true; sync() }
       }
       if (g.shotSerial !== previousShot) { previousShot = g.shotSerial; if (g.phase === 'playing') tone(260, 0.018, 0.06) }
@@ -115,16 +122,16 @@ export default function GateRushGame() {
     if (game.current.phase !== 'playing') return
     event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); input.current.target = null; input.current[side] = true
   }
-  const ended = ui.phase === 'won' || ui.phase === 'lost'
+  const ended = ui.phase === 'lost'
   return (
     <GamePage gameId="gaterush" title="게이트 러시">
       <div className="gate-rush">
         <div className="gate-rush__stage" ref={stage} tabIndex={0} role="region" aria-label="게이트 러시 조작 영역"
-          data-phase={ui.phase} data-guns={ui.guns} data-distance={Math.floor(ui.distance)} data-x={ui.x.toFixed(2)}
+          data-phase={ui.phase} data-guns={ui.guns.toString()} data-stage={ui.stage} data-distance={Math.floor(ui.distance)} data-x={ui.x.toFixed(2)}
           onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
           <div className="gate-rush__canvas" ref={host} />
           <div className="gate-rush__top">
-            <div className="gate-rush__sector"><span>SECTOR 0{Math.min(3, ui.bosses + 1)}</span><strong>{['해안 진입로', '로봇 전초기지', '마지막 방어선'][Math.min(2, ui.bosses)]}</strong></div>
+            <div className="gate-rush__sector"><span>STAGE {String(ui.stage).padStart(2, '0')}</span><strong>{['해안 진입로', '로봇 전초기지', '강철 방어선'][(ui.stage - 1) % 3]}</strong></div>
             <div className="gate-rush__actions">
               <button onClick={toggleSound} aria-label={sound ? '효과음 끄기' : '효과음 켜기'} aria-pressed={sound} title="효과음">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4Z" />{sound ? <path d="M16 8q5 4 0 8m3-11q7 7 0 14" /> : <path d="m17 9 5 6m0-6-5 6" />}</svg>
@@ -134,28 +141,28 @@ export default function GateRushGame() {
               </button>
             </div>
           </div>
-          <div className="gate-rush__progress" role="progressbar" aria-label="코스 진행" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.phase === 'won' ? 100 : Math.round(ui.distance / COURSE_LENGTH * 100)}>
-            <span style={{ width: `${ui.phase === 'won' ? 100 : Math.min(100, ui.distance / COURSE_LENGTH * 100)}%` }} /><i /><i />
+          <div className="gate-rush__progress" role="progressbar" aria-label="현재 스테이지 진행" aria-valuemin={0} aria-valuemax={100} aria-valuenow={ui.progress}>
+            <span style={{ width: `${ui.progress}%` }} />
           </div>
           <div className="gate-rush__stats">
-            <div className="gate-rush__health" aria-label={`체력 ${ui.hp}/3`}>{[1, 2, 3].map(n => <svg key={n} className={ui.hp >= n ? 'filled' : ''} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21S2 14.5 2 7.5C2 1 10 0 12 6c2-6 10-5 10 1.5C22 14.5 12 21 12 21Z" /></svg>)}</div>
+            <div className="gate-rush__gate-count"><span>게이트</span><strong>{ui.passed} / {ui.gates}</strong></div>
             <div className="gate-rush__score"><span>SCORE</span><strong>{ui.score.toLocaleString('ko-KR')}</strong></div>
           </div>
-          {ui.boss && ui.phase === 'playing' && <div className="gate-rush__boss"><div><span>수문장 0{ui.boss.sector + 1}</span><b>{Math.ceil(ui.boss.hp / ui.boss.max * 100)}%</b></div><progress value={ui.boss.hp} max={ui.boss.max} /></div>}
+          {ui.boss && ui.phase === 'playing' && <div className="gate-rush__boss" data-distance={ui.boss.distance}><div><span>수문장 {ui.boss.sector + 1}</span><b title={ui.boss.hp.toLocaleString('ko-KR')}>충돌 −{formatCount(ui.boss.hp)}정</b></div><progress value={ui.boss.percent} max={100} /><small>계속 전진 · {Math.max(0, ui.boss.distance)}m 앞</small></div>}
           {ui.notice && ui.phase === 'playing' && <div className="gate-rush__notice" role="status">{ui.notice}</div>}
           {ui.phase === 'playing' && <>
-            <div className="gate-rush__arsenal"><span>FIREPOWER</span><div><strong>{ui.guns}</strong><b>정</b></div><small>{ui.guns === 48 ? '최대 화력' : '자동 사격 중'}</small></div>
+            <div className="gate-rush__arsenal"><span>FIREPOWER</span><div title={ui.guns.toLocaleString('ko-KR')}><strong>{formatCount(ui.guns)}</strong><b>정</b></div><small>자동 사격 중</small></div>
             {ui.gate && !ui.boss && <div className="gate-rush__next"><span>다음 게이트 · {ui.gate.distance}m</span><b>{ui.gate.left}<i />{ui.gate.right}</b></div>}
           </>}
           {(ui.phase === 'ready' || ui.phase === 'paused' || ended || error) && <div className="gate-rush__overlay">
             <div className="gate-rush__dialog" role="dialog" aria-modal="false" aria-labelledby="rush-title">
-              <span className="gate-rush__eyebrow">{error ? '3D DISPLAY' : ended ? ui.phase === 'won' ? 'MISSION COMPLETE' : 'RUN COMPLETE' : ui.phase === 'paused' ? 'TAKE A BREATH' : 'AUTO FIRE · 3D RUNNER'}</span>
-              <h2 id="rush-title">{error ? '화면을 확인해 주세요' : ui.phase === 'won' ? '전 구역 돌파!' : ui.phase === 'lost' ? '다시, 더 강하게.' : ui.phase === 'paused' ? '잠시 쉬어가기' : <>게이트 <em>러시</em></>}</h2>
-              <p>{error || (ended ? '다음 선택이 더 큰 화력을 만듭니다.' : ui.phase === 'paused' ? '준비되면 달리기를 이어가세요.' : '좋은 게이트를 골라 총을 늘리고,\n몰려오는 로봇을 돌파하세요.')}</p>
-              {ended ? <div className="gate-rush__results"><div><span>점수</span><strong>{ui.score.toLocaleString('ko-KR')}</strong></div><div><span>최대 총</span><strong>{ui.peak}<small>정</small></strong></div><div><span>격파</span><strong>{ui.kills}</strong></div></div> : ui.phase === 'ready' && !error ? <div className="gate-rush__tutorial"><span>+4</span><span>×3</span><span>−2</span><small>드래그 또는 ← → / A D로 이동<br />전진과 사격은 자동입니다</small></div> : null}
+              <span className="gate-rush__eyebrow">{error ? '3D DISPLAY' : ended ? 'RUN COMPLETE' : ui.phase === 'paused' ? 'TAKE A BREATH' : 'AUTO FIRE · ENDLESS RUNNER'}</span>
+              <h2 id="rush-title">{error ? '화면을 확인해 주세요' : ended ? ui.guns === 0n ? '다시, 더 강하게.' : '이번 기록' : ui.phase === 'paused' ? '잠시 쉬어가기' : <>게이트 <em>러시</em></>}</h2>
+              <p>{error || (ended ? `스테이지 ${ui.stage}까지 전진했습니다.` : ui.phase === 'paused' ? '준비되면 달리기를 이어가세요.' : '게이트를 골라 끝없이 총을 늘리세요.\n충돌하면 적의 남은 숫자만큼 총을 잃습니다.')}</p>
+              {ended ? <div className="gate-rush__results"><div><span>점수</span><strong>{ui.score.toLocaleString('ko-KR')}</strong></div><div><span>최대 총</span><strong title={ui.peak.toLocaleString('ko-KR')}>{formatCount(ui.peak)}<small>정</small></strong></div><div><span>격파</span><strong>{ui.kills}</strong></div></div> : ui.phase === 'ready' && !error ? <div className="gate-rush__tutorial"><span>+4</span><span>×3</span><span>−2</span><small>드래그 또는 ← → / A D로 이동<br />전진과 사격은 자동입니다</small></div> : null}
               <button className="gate-rush__primary" onClick={error ? () => setAttempt(n => n + 1) : ui.phase === 'paused' ? resume : start}>{error ? '화면 다시 열기' : ui.phase === 'paused' ? '계속 달리기' : ended ? '다시 도전' : '달리기 시작'}<svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="m6 3 11 7-11 7Z" /></svg></button>
-              {!error && ui.phase === 'paused' && <button className="gate-rush__restart" onClick={start}>처음부터 다시</button>}
-              {ui.phase === 'ready' && !error && <small className="gate-rush__mission">3개 구역 · 9개의 선택 · 3번의 보스전</small>}
+              {!error && ui.phase === 'paused' && <div className="gate-rush__pause-actions"><button className="gate-rush__restart" onClick={start}>처음부터 다시</button><button className="gate-rush__restart" onClick={() => { game.current.phase = 'lost'; sync() }}>기록 마치기</button></div>}
+              {ui.phase === 'ready' && !error && <small className="gate-rush__mission">단계마다 더 많은 게이트 · 총이 0정이면 종료</small>}
             </div>
           </div>}
           <div className="gate-rush__controls">
