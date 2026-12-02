@@ -21,6 +21,7 @@ import './App.css'
 const TsumegoGame = lazy(() => import('./pages/TsumegoGame/TsumegoGame'))
 const StarBunnyGame = lazy(() => import('./pages/StarBunnyGame/StarBunnyGame'))
 const CatSortGame = lazy(() => import('./pages/CatSortGame/CatSortGame'))
+const GateRushGame = lazy(() => import('./pages/GateRushGame/GateRushGame'))
 
 export default function App() {
   return (
@@ -41,6 +42,7 @@ export default function App() {
           <Route path="/game/oddcolor" element={<OddColorGame />} />
           <Route path="/game/starbunny" element={<Suspense fallback={<p role="status">별빛을 모으고 있습니다.</p>}><StarBunnyGame /></Suspense>} />
           <Route path="/game/catsort" element={<Suspense fallback={null}><CatSortGame /></Suspense>} />
+          <Route path="/game/gaterush" element={<Suspense fallback={<p role="status">3D 코스를 준비하고 있습니다.</p>}><GateRushGame /></Suspense>} />
           <Route path="/game/:id" element={<GamePlaceholder />} />
           <Route path="*" element={<Home />} />
         </Routes>

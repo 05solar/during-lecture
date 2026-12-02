@@ -53,8 +53,19 @@ export type GlyphKey =
   | 'burger'
   | 'mask'
   | 'cat'
+  | 'rush'
 
 export const GAMES: GameMeta[] = [
+  {
+    id: 'gaterush',
+    category: 'arcade',
+    difficulty: 'normal',
+    title: '게이트 러시',
+    tagline: '더하고, 곱하고, 돌파하라. 총을 늘려 로봇 군단을 물리치는 3D 러너.',
+    scoreUnit: '최고 점수',
+    icon: 'rush',
+    status: 'ready',
+  },
   {
     id: 'catsort',
     category: 'puzzle',
