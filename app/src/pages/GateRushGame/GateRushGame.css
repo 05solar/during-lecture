@@ -1,4 +1,4 @@
-.gate-rush { width: 100%; max-width: 1120px; margin: 0 auto; color: #20394a; }
+.gate-rush { width: 100%; max-width: 1280px; margin: 0 auto; color: #20394a; }
 .game-page:has(.gate-rush) { padding-bottom: 28px; }
 .gate-rush__stage { position: relative; height: min(740px, calc(100svh - 155px)); min-height: 530px; overflow: hidden; border-radius: 12px; background: #bedde6; isolation: isolate; touch-action: none; outline-offset: 4px; }
 .gate-rush__canvas { position: absolute; inset: 0; }
@@ -97,3 +97,36 @@
   .gate-rush__footer { justify-content: center; padding-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .gate-rush * { transition: none !important; } }
+.gate-rush__controls > button:last-of-type { order: 3; }
+.gate-rush__controls > span { order: 2; }
+.gate-rush__dialog { border-radius: 8px; background: #f7f8f1; border: 1px solid #dce4dd; }
+.gate-rush__dialog h2 { font-size: 32px; }
+.gate-rush__overlay { background: #263a4a44; z-index: 5; overflow-y: auto; }
+.rush-completion > .rush-stars { gap: 10px; margin: 0 0 14px; }
+.rush-completion > .rush-stars svg { width: 35px; height: 35px; }
+.rush-completion p { font-size: 11px; margin-bottom: 18px; }
+.rush-modal { width: min(500px, calc(100% - 32px)); max-height: min(85svh, 740px); padding: 28px; border: 1px solid #cdd5d0; border-radius: 8px; background: #f7f8f1; color: #20394a; }
+.rush-modal::backdrop { background: #172c4099; }
+.rush-modal header { position: relative; padding-right: 26px; margin-bottom: 12px; }
+.rush-modal h2 { margin: 10px 0 20px; font-size: 27px; letter-spacing: -.04em; }
+.rush-modal header button { position: absolute; top: -10px; right: -10px; width: 40px; height: 40px; border: 0; background: none; color: #344956; font-size: 26px; }
+.rush-modal > .gate-rush__primary { margin-top: 24px; }
+.rush-settings label { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 20px 0; border-bottom: 1px solid #dce2db; font-size: 14px; }
+.rush-settings label small { display: block; margin-top: 6px; font-size: 11px; color: #647883; }
+.rush-settings input[type=checkbox] { width: 20px; height: 20px; accent-color: #4f46e5; }
+.rush-settings input[type=range] { width: 140px; max-width: 45%; accent-color: #4f46e5; }
+.rush-settings select { padding: 9px 5px; border: 1px solid #cdd5d0; border-radius: 4px; background: #ecefe8; color: inherit; }
+.rush-settings label b { font-size: 11px; margin-left: 4px; }
+.rush-settings > p, .rush-guide p, .rush-records > p { font-size: 13px; line-height: 1.8; color: #536d7b; word-break: keep-all; }
+.rush-guide section { border-bottom: 1px solid #dce2db; padding: 15px 0 7px; }
+.rush-guide b { font-size: 14px; }
+.rush-records dl { margin: 0 0 24px; }
+.rush-records dl > div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #dce2db; padding: 16px 0; font-size: 13px; }
+.rush-records dd { margin: 0; font-weight: 750; }
+.rush-records > small { display: block; font-size: 11px; color: #6b7c85; line-height: 1.8; margin-top: 18px; }
+.rush-records__list { max-height: 240px; overflow-y: auto; }
+.rush-records__list button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 14px 0; border: 0; border-bottom: 1px solid #dce2db; background: none; color: #354d5b; font-size: 11px; text-align: left; }
+.rush-records__list button > span:first-child { flex: 1; }
+.rush-preview__error { position: absolute; inset: 25px 12px auto; padding: 12px; background: #f7f8f1; font-size: 12px; line-height: 1.7; z-index: 1; }
+.rush-preview__error button { background: #4f46e5; color: #f7f8f1; border: 0; padding: 8px 12px; border-radius: 4px; }
+@media (max-width: 600px) { .rush-modal { padding: 22px 18px; } }

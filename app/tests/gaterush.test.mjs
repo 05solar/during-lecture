@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
 const source = buildSync({ entryPoints: ['src/pages/GateRushGame/engine.ts'], bundle: true, write: false, platform: 'node', format: 'esm' }).outputFiles[0].text
-const { createRun, buildStage, stepRun, applyOperation, formationLayout, formatCount, ROAD_LIMIT, FIXED_STEP, VOLLEY_SAMPLES } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { createRun, createCampaignRun, buildStage, stepRun, applyOperation, formationLayout, formatCount, ROAD_LIMIT, FIXED_STEP, VOLLEY_SAMPLES } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const tick = (g, direction = 0, target = null) => stepRun(g, FIXED_STEP, direction, target)
 const quiet = () => { const g = createRun('playing'); g.pending = []; return g }
 const enemy = (hp, at, boss = false, x = 0, id = 1000) => ({ id, x, at, hp, maxHp: hp, boss, sector: 0, flash: 0 })
@@ -106,4 +106,46 @@ test('a real long run crosses eight stages, grows past 48 and retires old entiti
   assert.equal(g.phase, 'playing', `stage ${g.stage.index + 1}, distance ${g.distance}, guns ${g.guns}`)
   assert.equal(g.stage.index, 8); assert.ok(g.peak > 10000n)
   assert.ok(g.gates.length < 30); assert.ok(g.pending.length < 30); assert.ok(g.bullets.length < 1200)
+})
+
+test('120 deterministic missions have distinct gates, bounded durations, and can all be cleared by a real pilot', () => {
+  const signatures = new Set(), results = []
+  for (let id = 1; id <= 120; id++) {
+    const g = createCampaignRun(id, 'playing'), again = createCampaignRun(id, 'playing')
+    assert.deepEqual(g.stage, again.stage)
+    signatures.add(JSON.stringify(g.stage.gates.map(({at,left,right})=>({at,left,right})), (_, value) => typeof value === 'bigint' ? value.toString() : value))
+    assert.equal(g.stage.gates.length, g.mission.gateCount)
+    assert.ok(g.stage.gates.length >= 3 && g.stage.gates.length <= 10)
+    for (let frame = 0; frame < 60 * 90 && g.phase === 'playing'; frame++) {
+      const gate = g.gates.find(gate => !gate.passed), boss = g.enemies.find(e => e.boss && e.at - g.distance < 60)
+      let target = boss?.x ?? 0
+      if (gate && gate.at - g.distance < 40) target = applyOperation(g.guns, gate.left) >= applyOperation(g.guns, gate.right) ? -2.6 : 2.6
+      else if (boss && boss.at - g.distance < 10) target = boss.x >= 0 ? -4.25 : 4.25
+      tick(g, 0, target)
+    }
+    assert.equal(g.phase, 'cleared', `mission ${id}, guns ${g.guns}, distance ${g.distance}`)
+    assert.equal(g.distance, g.stage.end); assert.ok(g.time < 60)
+    const frozen = structuredClone(g); tick(g, 1); assert.deepEqual(g, frozen)
+    results.push({ id, boss: g.bosses, collisions: g.collisions })
+  }
+  assert.equal(signatures.size, 120)
+  assert.ok(results.filter(r => r.boss > 0).length > 100, 'Most bosses must be beatable with good gate choices')
+})
+
+const progressSource = buildSync({ entryPoints: ['src/pages/GateRushGame/progress.ts'], bundle: true, write: false, platform: 'node', format: 'esm' }).outputFiles[0].text
+const { restoreProgress, freshProgress, recordMission, isUnlocked, starRating, campaignTotals } = await import(`data:text/javascript;base64,${Buffer.from(progressSource).toString('base64')}`)
+test('campaign progress unlocks successors, preserves best records, validates storage and rates achievements', () => {
+  const fresh = freshProgress()
+  assert.equal(Array.from({length:120},(_,i)=>i+1).filter(id=>isUnlocked(id,fresh)).length,8)
+  assert.equal(isUnlocked(2,fresh),false)
+  const first = recordMission(fresh,1,{stars:3,score:500,seconds:24,peak:'120'})
+  const second = recordMission(first,1,{stars:1,score:600,seconds:30,peak:'80'})
+  assert.deepEqual(second.records['1'],{stars:3,score:600,seconds:24,peak:'120'})
+  assert.equal(isUnlocked(2,second),true); assert.equal(second.selected,2)
+  assert.deepEqual(restoreProgress(JSON.stringify(second)),second)
+  assert.deepEqual(campaignTotals(second),{cleared:1,stars:3,score:600})
+  assert.equal(starRating(1,0),3); assert.equal(starRating(0,0),2); assert.equal(starRating(1,4),2); assert.equal(starRating(0,4),1)
+  assert.deepEqual(restoreProgress('{bad'),fresh)
+  const bad = restoreProgress(JSON.stringify({version:1,selected:999,records:{1:{stars:8},'__proto__':{stars:3}},settings:{quality:'broken',volume:4,sound:true}}))
+  assert.deepEqual(bad.records,{}); assert.equal(bad.selected,1); assert.equal(bad.settings.quality,'auto'); assert.equal(bad.settings.volume,1)
 })

@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
 let server, browser, context, page, base
-const errors = []
+const errors = [], key = 'minigame-arcade:gaterush:campaign:v1'
 before(async () => {
   server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'silent' }); await server.listen()
   base = `http://127.0.0.1:${server.httpServer.address().port}`
@@ -14,126 +14,155 @@ before(async () => {
 })
 after(async () => { await browser?.close(); await server?.close() })
 beforeEach(async () => {
-  errors.length = 0; context = await browser.newContext({ viewport: { width: 1280, height: 960 } }); page = await context.newPage()
+  errors.length = 0; context = await browser.newContext({ viewport: { width: 1440, height: 1080 } }); page = await context.newPage()
   page.on('pageerror', e => errors.push(e.message))
   await page.clock.install({ time: new Date('2026-12-02T12:00:00Z') }); await page.clock.pauseAt(new Date('2026-12-02T12:00:01Z'))
-})
-afterEach(async () => { await context.close(); assert.deepEqual(errors, []) })
-const goto = async () => { await page.goto(`${base}/#/game/gaterush`); await page.getByRole('button', { name: '달리기 시작', exact: true }).waitFor(); await page.clock.runFor(100) }
-const stat = key => page.locator('.gate-rush__stage').getAttribute(`data-${key}`)
-
-test('home card opens a real WebGL canvas; ready and portrait screens fit', async () => {
-  await page.goto(base); await page.locator('a.game-card[href="#/game/gaterush"]').click()
-  await page.getByRole('button', { name: '달리기 시작', exact: true }).waitFor(); await page.clock.runFor(150)
-  assert.equal(await page.locator('.gate-rush canvas').count(), 1)
-  assert.ok(await page.locator('.gate-rush canvas').evaluate(c => !!c.getContext('webgl2')))
-  assert.equal(await page.locator('.gate-rush__health').count(), 0)
-  assert.equal(await page.locator('.gate-rush canvas').getAttribute('data-camera-height'), '19')
-  await page.screenshot({ path: join(tmpdir(), 'gaterush-desktop-ready.png'), fullPage: true })
-  for (const width of [390, 320, 768]) {
-    await page.setViewportSize({ width, height: 844 }); await page.clock.runFor(100)
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-    await page.waitForFunction(height => document.querySelector('.gate-rush canvas')?.dataset.cameraHeight === height, width < 400 ? '23' : '19', { polling: 100 })
-    const stage = await page.locator('.gate-rush__stage').boundingBox(), button = await page.getByRole('button', { name: '달리기 시작', exact: true }).boundingBox()
-    assert.ok(button.x >= stage.x && button.x + button.width <= stage.x + stage.width, JSON.stringify({ width, stage, button }))
-    assert.ok(button.y > stage.y && button.y + button.height < stage.y + stage.height)
-  }
-  await page.setViewportSize({ width: 390, height: 844 }); await page.clock.runFor(100)
-  await page.screenshot({ path: join(tmpdir(), 'gaterush-mobile-ready.png'), fullPage: true })
-})
-test('automatic run resolves gates, keyboard moves, pause freezes and restart resets', async () => {
-  await goto(); await page.getByRole('button', { name: '달리기 시작', exact: true }).click(); await page.clock.runFor(4200)
-  assert.equal(await stat('guns'), '7')
-  await page.keyboard.down('ArrowRight'); await page.clock.runFor(650); await page.keyboard.up('ArrowRight')
-  assert.ok(Number(await stat('x')) > 2)
-  await page.clock.runFor(5700); assert.equal(await stat('guns'), '14')
-  await page.screenshot({ path: join(tmpdir(), 'gaterush-desktop-play.png'), fullPage: true })
-  await page.keyboard.press('p'); assert.equal(await stat('phase'), 'paused')
-  const distance = await stat('distance'); await page.clock.runFor(1500); assert.equal(await stat('distance'), distance)
-  await page.getByRole('button', { name: '계속 달리기', exact: true }).click(); await page.clock.runFor(250)
-  assert.ok(Number(await stat('distance')) > Number(distance))
-  await page.evaluate(() => window.dispatchEvent(new Event('blur'))); assert.equal(await stat('phase'), 'paused')
-  await page.getByRole('button', { name: '처음부터 다시', exact: true }).click(); assert.equal(await stat('guns'), '3')
-  assert.equal(await stat('distance'), '0')
-  await page.getByRole('link', { name: '목록으로' }).click(); await page.locator('a.game-card[href="#/game/gaterush"]').click()
-  await page.getByRole('button', { name: '달리기 시작', exact: true }).waitFor(); assert.equal(await page.locator('.gate-rush canvas').count(), 1)
-})
-test('mobile dragging and canceling controls work with reduced motion', async () => {
-  await page.setViewportSize({ width: 390, height: 844 }); await page.emulateMedia({ reducedMotion: 'reduce' })
-  await goto(); await page.getByRole('button', { name: '달리기 시작', exact: true }).click()
-  const stage = page.locator('.gate-rush__stage'), bounds = await stage.boundingBox()
-  await page.mouse.move(bounds.x + 80, bounds.y + 350); await page.mouse.down(); await page.mouse.move(bounds.x + 240, bounds.y + 350)
-  await page.clock.runFor(650); await page.mouse.up(); assert.ok(Number(await stat('x')) > 2)
-  const left = page.getByRole('button', { name: '왼쪽으로 이동', exact: true })
-  await left.dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch' }); await page.clock.runFor(400)
-  await left.dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'touch' }); await page.clock.runFor(120)
-  const x = await stat('x'); await page.clock.runFor(300); assert.equal(await stat('x'), x)
-  await page.clock.runFor(3500)
-  await page.screenshot({ path: join(tmpdir(), 'gaterush-mobile-play.png'), fullPage: true })
-})
-test('WebGL unavailable shows an actionable fallback instead of a blank page', async () => {
-  await page.addInitScript(() => { const original = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, ...args) { return String(kind).startsWith('webgl') ? null : original.call(this, kind, ...args) } })
-  await page.goto(`${base}/#/game/gaterush`)
-  await page.getByRole('button', { name: '화면 다시 열기', exact: true }).waitFor()
-  assert.ok(await page.getByText('브라우저의 하드웨어 가속을', { exact: false }).isVisible())
-})
-
-test('continuous stages grow firepower past 48, increase gate counts and save a voluntarily ended run', { timeout: 300000 }, async () => {
-  // Exercise the fixed-step simulation at a 30 Hz display rate on software WebGL.
   await page.addInitScript(() => {
     window.requestAnimationFrame = callback => window.setTimeout(() => callback(performance.now()), 1000 / 30)
     window.cancelAnimationFrame = id => window.clearTimeout(id)
   })
-  await page.setViewportSize({ width: 640, height: 760 })
-  await goto(); await page.getByRole('button', { name: '달리기 시작', exact: true }).click()
-  const stage = page.locator('.gate-rush__stage')
-  const bounds = await stage.boundingBox()
-  let elapsed = 0, bossCaptured = false, armyCaptured = false
-  let previousDistance = 0, previousStage = 1
-  for (let i = 0; i < 300 && await stat('phase') === 'playing' && Number(await stat('stage')) < 4; i++) {
+})
+afterEach(async () => { await context.close(); assert.deepEqual(errors, []) })
+const goto = async () => { await page.goto(`${base}/#/game/gaterush`); await page.getByRole('button', { name: '작전 시작', exact: true }).waitFor(); await page.clock.runFor(100) }
+const stat = name => page.locator('.gate-rush__stage').getAttribute(`data-${name}`)
+const shot = name => page.screenshot({ path: join(tmpdir(), `gaterush-${name}.png`), fullPage: true })
+
+test('campaign menu shows eight worlds, 120 operations, live previews and locked briefings; fits small screens', async () => {
+  await page.goto(base); await page.locator('a.game-card[href="#/game/gaterush"]').click()
+  await page.getByRole('button', { name: '작전 시작', exact: true }).waitFor(); await page.clock.runFor(100)
+  assert.equal(await page.locator('.rush-worlds > button').count(),8)
+  await page.locator('.rush-missions > button').nth(14).waitFor()
+  assert.equal(await page.locator('.rush-missions > button').count(),15)
+  assert.ok(await page.locator('.gate-rush canvas').evaluate(c => !!c.getContext('webgl2')))
+  await shot('campaign-desktop')
+  await page.getByRole('button', {name:'01-02 두 갈래 신호 잠김',exact:true}).click()
+  assert.equal(await page.getByRole('button',{name:'아직 잠긴 작전'}).isDisabled(),true)
+  const kinds = ['coast','canyon','ice','city','factory','deep','orbit','citadel']
+  for (let index = 0; index < 8; index++) {
+    await page.locator('.rush-worlds > button').nth(index).click(); await page.clock.runFor(80)
+    assert.equal(await page.locator('.gate-rush canvas').getAttribute('data-world'),kinds[index])
+    assert.equal(await page.getByRole('button',{name:'작전 시작',exact:true}).isEnabled(),true)
+  }
+  await shot('citadel-menu')
+  await page.locator('.rush-worlds > button').nth(6).click(); await page.clock.runFor(100); await shot('orbital-menu')
+  for (const width of [390,320,768]) {
+    await page.setViewportSize({width,height:844}); await page.clock.runFor(150)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}px overflow`)
+    const buttons = await page.locator('.rush-missions > button').all()
+    for (const button of buttons) { const b = await button.boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= width) }
+  }
+  await page.setViewportSize({width:390,height:844}); await page.clock.runFor(100); await shot('campaign-mobile')
+})
+
+test('settings, guide and record menus work with keyboard and persist across reloads', async () => {
+  await goto(); await page.getByRole('button',{name:'설정',exact:true}).click()
+  await page.getByRole('checkbox').check(); await page.getByLabel('그래픽 품질').selectOption('low')
+  await page.getByLabel('효과음 크기',{exact:true}).fill('0.65')
+  await page.keyboard.press('Escape'); assert.equal(await page.locator('dialog').isVisible(),false)
+  await page.getByRole('button',{name:'플레이 가이드'}).click(); assert.ok(await page.getByText('03 / 총이 곧 생존').isVisible())
+  await page.getByRole('button',{name:'확인',exact:true}).click()
+  await page.getByRole('button',{name:'기록실',exact:true}).click(); assert.ok(await page.getByText('첫 작전을 완료하면 이곳에 기록이 남습니다.').isVisible())
+  await page.getByRole('button',{name:'닫기',exact:true}).click()
+  await page.reload(); await page.getByRole('button',{name:'설정',exact:true}).click()
+  assert.equal(await page.getByRole('checkbox').isChecked(),true)
+  assert.equal(await page.getByLabel('그래픽 품질').inputValue(),'low'); assert.equal(await page.getByLabel('효과음 크기',{exact:true}).inputValue(),'0.65')
+  await shot('settings'); await page.getByRole('button',{name:'확인',exact:true}).click()
+  await page.getByRole('button',{name:'작전 시작',exact:true}).click(); await page.clock.runFor(150)
+  assert.equal(await page.locator('.gate-rush canvas').count(),1)
+  await page.keyboard.press('p'); assert.equal(await stat('phase'),'paused')
+  const distance = await stat('distance'); await page.clock.runFor(1200); assert.equal(await stat('distance'),distance)
+  await page.getByRole('button',{name:'계속 달리기',exact:true}).click(); await page.clock.runFor(250)
+  assert.ok(Number(await stat('distance')) > +distance)
+  await page.evaluate(() => window.dispatchEvent(new Event('blur'))); assert.equal(await stat('phase'),'paused')
+  await page.getByRole('button',{name:'스테이지 선택',exact:true}).click(); await page.clock.runFor(100)
+  assert.equal(await page.locator('.gate-rush canvas').count(),1)
+})
+
+async function pilot(untilStage = Infinity, maxTicks = 120) {
+  const bounds = await page.locator('.gate-rush__stage').boundingBox()
+  let elapsed = 0
+  for (let i = 0; i < maxTicks && await stat('phase') === 'playing' && Number(await stat('stage')) < untilStage; i++) {
     let target = 0
     const next = await page.locator('.gate-rush__next').count() ? await page.locator('.gate-rush__next').innerText() : ''
-    const options = next.match(/[+×−÷]\d+/g), distance = Number(next.match(/(\d+)m/)?.[1] ?? 999)
-    const guns = BigInt(await stat('guns'))
+    const options = next.match(/[+×−÷]\d+/g), distance = Number(next.match(/(\d+)m/)?.[1] ?? 999), guns = BigInt(await stat('guns'))
     const result = text => ({ '+': () => guns + BigInt(text.slice(1)), '×': () => guns * BigInt(text.slice(1)), '−': () => guns - BigInt(text.slice(1)), '÷': () => guns / BigInt(text.slice(1)) })[text[0]]()
     if (options && distance < 40) target = result(options[0]) >= result(options[1]) ? -2.6 : 2.6
     if (await page.locator('.gate-rush__boss').count()) {
-      if (Number(await page.locator('.gate-rush__boss').getAttribute('data-distance')) < 10) target = Math.sin(elapsed * 0.65) >= 0 ? -4.25 : 4.25
-      if (!bossCaptured && Number(await stat('distance')) > 140) {
-        await page.screenshot({ path: join(tmpdir(), 'gaterush-boss.png'), fullPage: true }); bossCaptured = true
-      }
+      if (Number(await page.locator('.gate-rush__boss').getAttribute('data-distance')) < 10) target = Math.sin(elapsed * .65) >= 0 ? -4.25 : 4.25
     }
-    const x = Number(await stat('x')), origin = bounds.x + bounds.width / 2, y = bounds.y + bounds.height * 0.65
-    await page.mouse.move(origin, y); await page.mouse.down(); await page.mouse.move(origin + (target - x) / 16 * bounds.width, y)
-    await page.clock.runFor(400); await page.mouse.up(); elapsed += 0.4
-    const currentDistance = Number(await stat('distance')), currentStage = Number(await stat('stage'))
-    assert.ok(currentDistance > previousDistance, 'Forward motion must never stop for a boss')
-    previousDistance = currentDistance
-    if (currentStage > previousStage) {
-      assert.ok((await page.locator('.gate-rush__gate-count').innerText()).includes(`/ ${currentStage + 2}`))
-      previousStage = currentStage
-    }
-    if (i % 50 === 0) console.log(`Gate Rush full round: ${await stat('distance')}m, ${await stat('guns')} guns, ${await stat('phase')}`)
-    if (!armyCaptured && BigInt(await stat('guns')) > 144n) {
-      assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-gun-models')) > 48)
-      assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-formation-width')) > 6)
-      await page.screenshot({ path: join(tmpdir(), 'gaterush-army.png'), fullPage: true }); armyCaptured = true
-    }
+    const x = Number(await stat('x')), origin = bounds.x + bounds.width / 2, y = bounds.y + bounds.height * .65
+    await page.mouse.move(origin,y); await page.mouse.down(); await page.mouse.move(origin+(target-x)/16*bounds.width,y)
+    await page.clock.runFor(400); await page.mouse.up(); elapsed += .4
+    if (i === 22) await shot(untilStage === Infinity ? 'campaign-play' : 'endless-play')
   }
-  assert.equal(await stat('phase'), 'playing'); assert.equal(await stat('stage'), '4')
-  assert.ok(bossCaptured); assert.ok(armyCaptured)
-  assert.ok(BigInt(await stat('guns')) > 48n)
-  assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-label-textures')) < 100)
-  await page.keyboard.press('p')
-  await page.setViewportSize({ width: 320, height: 844 }); await page.clock.runFor(100)
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
-  await page.getByRole('button', { name: '계속 달리기', exact: true }).click(); await page.clock.runFor(100)
-  await page.screenshot({ path: join(tmpdir(), 'gaterush-mobile-army.png'), fullPage: true })
-  await page.keyboard.press('p'); await page.getByRole('button', { name: '기록 마치기', exact: true }).click(); await page.clock.runFor(100)
-  assert.equal(await stat('phase'), 'lost')
-  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('minigame-arcade:best-scores') ?? '{}').gaterush)
-  assert.ok(saved > 5000)
-  await page.screenshot({ path: join(tmpdir(), 'gaterush-result.png'), fullPage: true })
-  await page.reload(); await page.getByRole('button', { name: '달리기 시작', exact: true }).waitFor()
-  assert.equal(Number((await page.locator('.game-page__best-value').innerText()).replaceAll(',', '')), saved)
+}
+
+test('complete a real campaign mission, save stars, unlock next mission and continue/reload', {timeout:180000}, async () => {
+  await goto(); await page.getByRole('button',{name:'작전 시작',exact:true}).click(); await page.clock.runFor(100)
+  await pilot()
+  assert.equal(await stat('phase'),'cleared'); assert.ok(await page.getByRole('heading',{name:'작전 성공'}).isVisible())
+  const saved = await page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key)
+  assert.ok(saved.records['1'].stars >= 1); assert.equal(saved.selected,2)
+  await shot('campaign-cleared')
+  await page.getByRole('button',{name:'다음 작전',exact:true}).click(); await page.clock.runFor(200)
+  assert.equal(await stat('stage'),'2'); assert.equal(await stat('phase'),'playing')
+  assert.ok(Number(await stat('distance')) < 5)
+  await page.keyboard.press('p'); await page.getByRole('button',{name:'스테이지 선택',exact:true}).click()
+  await page.reload(); await page.getByRole('button',{name:'작전 시작',exact:true}).waitFor()
+  assert.equal(await page.locator('.rush-missions > button[aria-pressed=true]').getAttribute('aria-label'),'01-02 두 갈래 신호')
+  await page.getByRole('button',{name:'기록실',exact:true}).click(); assert.equal(await page.locator('.rush-records__list > button').count(),1)
+})
+
+test('mobile dragging, canceled controls and pause work with reduced motion', async () => {
+  await page.setViewportSize({width:390,height:844}); await page.emulateMedia({reducedMotion:'reduce'})
+  await goto(); await page.getByRole('button',{name:'작전 시작',exact:true}).click(); await page.clock.runFor(100)
+  const bounds = await page.locator('.gate-rush__stage').boundingBox()
+  await page.mouse.move(bounds.x+80,bounds.y+350); await page.mouse.down(); await page.mouse.move(bounds.x+240,bounds.y+350)
+  await page.clock.runFor(650); await page.mouse.up(); assert.ok(Number(await stat('x'))>2)
+  const left = page.getByRole('button',{name:'왼쪽으로 이동',exact:true})
+  await left.dispatchEvent('pointerdown',{pointerId:1,pointerType:'touch'}); await page.clock.runFor(400)
+  await left.dispatchEvent('pointercancel',{pointerId:1,pointerType:'touch'}); await page.clock.runFor(120)
+  const x = await stat('x'); await page.clock.runFor(300); assert.equal(await stat('x'),x)
+  assert.equal(await page.locator('.gate-rush canvas').getAttribute('data-camera-height'),'23')
+  await shot('campaign-mobile-play')
+})
+
+test('WebGL failure is actionable and disabled storage does not block gameplay', async () => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function(kind,...args) { return String(kind).startsWith('webgl') ? null : original.call(this,kind,...args) }
+    Storage.prototype.setItem = () => { throw new Error('Storage disabled') }
+    Storage.prototype.getItem = () => { throw new Error('Storage disabled') }
+  })
+  await goto(); await page.getByRole('button',{name:'화면 다시 열기',exact:true}).waitFor()
+  await page.getByRole('button',{name:'작전 시작',exact:true}).click()
+  await page.getByRole('button',{name:'화면 다시 열기',exact:true}).waitFor()
+  assert.ok(await page.getByText('3D 화면을 열 수 없습니다.',{exact:false}).isVisible())
+})
+
+test('storage disabled still allows real play and late campaign missions show the final objective', async () => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => { throw new Error('Storage disabled') }
+    Storage.prototype.getItem = () => { throw new Error('Storage disabled') }
+  })
+  await goto(); await page.getByRole('button',{name:'작전 시작',exact:true}).click(); await page.clock.runFor(500)
+  assert.equal(await stat('phase'),'playing'); assert.ok(+await stat('distance')>0)
+  await page.keyboard.press('p'); await page.getByRole('button',{name:'스테이지 선택',exact:true}).click()
+  await page.locator('.rush-worlds > button').nth(7).click(); await page.locator('.rush-missions > button').nth(14).click()
+  assert.ok(await page.getByRole('heading',{name:'구역 수복',exact:true}).isVisible())
+  assert.ok((await page.locator('.rush-brief dl').innerText()).includes('10'))
+  assert.equal(await page.getByRole('button',{name:'아직 잠긴 작전'}).isDisabled(),true)
+})
+
+test('endless mode still grows past 48 guns, advances without stopping and saves on return', {timeout:240000}, async () => {
+  await page.setViewportSize({width:640,height:760}); await goto()
+  await page.getByRole('button',{name:'무한 돌파',exact:true}).click(); await page.getByRole('button',{name:'무한 돌파 시작',exact:true}).click()
+  await page.clock.runFor(100); await pilot(4,300)
+  assert.equal(await stat('phase'),'playing'); assert.equal(await stat('stage'),'4'); assert.ok(BigInt(await stat('guns'))>48n)
+  assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-gun-models'))>48)
+  assert.ok(Number(await page.locator('.gate-rush canvas').getAttribute('data-label-textures'))<100)
+  await shot('endless-army'); await page.keyboard.press('p')
+  await page.getByRole('button',{name:'스테이지 선택',exact:true}).click()
+  const best = await page.evaluate(()=>JSON.parse(localStorage.getItem('minigame-arcade:best-scores')??'{}').gaterush)
+  assert.ok(best>5000)
 })

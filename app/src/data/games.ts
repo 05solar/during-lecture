@@ -61,7 +61,7 @@ export const GAMES: GameMeta[] = [
     category: 'arcade',
     difficulty: 'normal',
     title: '게이트 러시',
-    tagline: '더하고, 곱하고, 돌파하라. 총을 늘려 로봇 군단을 물리치는 3D 러너.',
+    tagline: '8개 구역, 120개 작전. 게이트를 골라 끝없이 화력을 키우는 3D 러너.',
     scoreUnit: '최고 점수',
     icon: 'rush',
     status: 'ready',

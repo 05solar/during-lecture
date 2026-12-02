@@ -1,17 +1,19 @@
-// Endless, deterministic runner rules. BigInt preserves uncapped gun counts and damage.
-export type Phase = 'ready' | 'playing' | 'paused' | 'lost'
+// Deterministic campaign and endless rules. BigInt preserves uncapped gun counts and damage.
+import { getMission, type Mission } from './campaign'
+export type Phase = 'ready' | 'playing' | 'paused' | 'lost' | 'cleared'
 export type Operation = { kind: 'add' | 'multiply' | 'subtract' | 'divide'; value: bigint }
 export type Gate = { id: number; at: number; left: Operation; right: Operation; passed: boolean; stage: number }
-export type Enemy = { id: number; x: number; at: number; hp: bigint; maxHp: bigint; boss: boolean; sector: number; flash: number }
+export type Enemy = { id: number; x: number; at: number; hp: bigint; maxHp: bigint; boss: boolean; sector: number; flash: number; kind?: number }
 export type Bullet = { id: number; x: number; at: number; vx: number; damage: bigint }
 export type Particle = { x: number; at: number; y: number; vx: number; vz: number; vy: number; life: number; color: number }
-export type Wave = { at: number; hp: bigint; stage: number; boss: boolean }
+export type Wave = { at: number; hp: bigint; stage: number; boss: boolean; pattern?: number; kind?: number }
 export type Stage = { index: number; start: number; end: number; gates: Gate[]; waves: Wave[]; expectedGuns: bigint }
 export type RushState = {
   phase: Phase; distance: number; time: number; x: number; guns: bigint; peak: bigint;
   score: number; kills: number; bosses: number; stage: Stage; nextStage: Stage; gates: Gate[];
   pending: Wave[]; enemies: Enemy[]; bullets: Bullet[]; particles: Particle[]; nextId: number;
   fireIn: number; impact: number; notice: string; noticeTime: number; shotSerial: number; hitSerial: number;
+  mode: 'endless' | 'campaign'; mission: Mission | null; collisions: number;
 }
 export const ROAD_LIMIT = 4.25
 export const FIXED_STEP = 1 / 60
@@ -76,7 +78,33 @@ export function createRun(phase: Phase = 'ready'): RushState {
   const stage = buildStage(0), nextStage = buildStage(1, stage.end, stage.expectedGuns)
   return { phase, distance: 0, time: 0, x: -2.7, guns: 3n, peak: 3n, score: 0, kills: 0, bosses: 0, stage, nextStage,
     gates: [...stage.gates, ...nextStage.gates], pending: [...stage.waves, ...nextStage.waves], enemies: [], bullets: [],
-    particles: [], nextId: 1, fireIn: 0, impact: 0, notice: '', noticeTime: 0, shotSerial: 0, hitSerial: 0 }
+    particles: [], nextId: 1, fireIn: 0, impact: 0, notice: '', noticeTime: 0, shotSerial: 0, hitSerial: 0,
+    mode: 'endless', mission: null, collisions: 0 }
+}
+export function buildCampaignStage(mission: Mission): Stage {
+  let seed = mission.seed >>> 0
+  const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296 }
+  const gates: Gate[] = [], waves: Wave[] = []
+  let expectedGuns = mission.startingGuns
+  for (let j = 0; j < mission.gateCount; j++) {
+    const gain = BigInt(4 + mission.chapter * 4 + mission.local + j * (mission.chapter + 1) + Math.floor(random() * 4))
+    let left = j % 3 === 2 ? mul(BigInt(2 + Math.floor(mission.chapter / 3) + Number(mission.local >= 10))) : add(gain)
+    let right = j % 3 === 1 ? mul(2n + BigInt(mission.chapter >= 5)) : j % 3 === 2 ? div(2n) : sub(BigInt(2 + Math.floor(random() * (mission.local + 3))))
+    if (random() > 0.5) [left, right] = [right, left]
+    const at = 30 + j * mission.spacing
+    gates.push({ id: j, at, left, right, passed: false, stage: mission.id - 1 })
+    expectedGuns = max(applyOperation(expectedGuns, left), applyOperation(expectedGuns, right))
+    waves.push({ at: at + 19 + Math.floor(random() * 5), hp: max(2n, expectedGuns / 100n + BigInt(2 + Math.floor(mission.chapter / 2))),
+      stage: mission.chapter, boss: false, pattern: (mission.pattern + j) % 5, kind: (j + mission.local) % 3 })
+  }
+  const end = mission.gateCount * mission.spacing + 88
+  waves.push({ at: end - 22, hp: max(60n, expectedGuns * BigInt(5 + Math.floor(mission.local / 5))), stage: mission.chapter, boss: true, kind: Math.floor(mission.local / 5) })
+  return { index: mission.id - 1, start: 0, end, gates, waves, expectedGuns }
+}
+export function createCampaignRun(id: number, phase: Phase = 'ready'): RushState {
+  const mission = getMission(id), stage = buildCampaignStage(mission), g = createRun(phase)
+  return { ...g, mode: 'campaign', mission, stage, nextStage: stage, guns: mission.startingGuns, peak: mission.startingGuns,
+    gates: [...stage.gates], pending: [...stage.waves], x: 0 }
 }
 function burst(g: RushState, x: number, at: number, color: number, amount = 10) {
   for (let i = 0; i < amount; i++) {
@@ -87,7 +115,7 @@ function burst(g: RushState, x: number, at: number, color: number, amount = 10) 
 }
 function collide(g: RushState, enemy: Enemy) {
   const loss = enemy.hp < g.guns ? enemy.hp : g.guns
-  g.guns -= loss; enemy.hp = 0n; g.impact = 0.35; g.hitSerial++
+  g.guns -= loss; enemy.hp = 0n; g.impact = 0.35; g.hitSerial++; g.collisions++
   g.notice = `충돌 −${formatCount(loss)}정`; g.noticeTime = 1.5
   burst(g, enemy.x, g.distance, 0xff7466, 16)
   if (g.guns === 0n) g.phase = 'lost'
@@ -95,11 +123,13 @@ function collide(g: RushState, enemy: Enemy) {
 function spawnAhead(g: RushState) {
   while (g.pending.length && g.pending[0].at - g.distance < 76) {
     const wave = g.pending.shift()!
-    const count = wave.boss ? 1 : 10
+    const count = wave.boss ? 1 : wave.pattern === undefined ? 10 : 6 + (wave.pattern % 3) * 2
     for (let i = 0; i < count; i++) g.enemies.push({
-      id: g.nextId++, x: wave.boss ? 0 : ((i * 7 + wave.stage * 2) % 10 - 4.5) * 0.9,
+      id: g.nextId++, x: wave.boss ? 0 : wave.pattern === 1 ? (i % 2 ? 2.8 : -2.8) + (Math.floor(i / 2) % 2) * 0.4
+        : wave.pattern === 2 ? (i % 3 - 1) * 1.2 : wave.pattern === 3 ? (i % 2 ? 3.8 : -3.8)
+        : ((i * (wave.pattern === 4 ? 3 : 7) + wave.stage * 2) % 10 - 4.5) * 0.9,
       at: wave.at + Math.floor(i / 5) * 2.6, hp: wave.hp, maxHp: wave.hp,
-      boss: wave.boss, sector: wave.stage, flash: 0,
+      boss: wave.boss, sector: wave.stage, flash: 0, kind: wave.kind ?? 0,
     })
   }
 }
@@ -117,8 +147,11 @@ export function stepRun(g: RushState, dt: number, direction = 0, target: number 
   else if (target !== null) g.x += Math.max(-12 * dt, Math.min(12 * dt, target - g.x))
   g.x = Math.max(-ROAD_LIMIT, Math.min(ROAD_LIMIT, g.x))
   const previousDistance = g.distance
-  g.distance += (9 + Math.min(5, g.stage.index * 0.6)) * dt
+  g.distance += (g.mission?.speed ?? (9 + Math.min(5, g.stage.index * 0.6))) * dt
   if (g.distance >= g.stage.end) {
+    if (g.mode === 'campaign') {
+      g.distance = g.stage.end; g.phase = 'cleared'; g.score += 1000 * (1 + (g.mission?.chapter ?? 0)); return
+    }
     g.stage = g.nextStage
     g.nextStage = buildStage(g.stage.index + 1, g.stage.end, g.stage.expectedGuns)
     g.gates.push(...g.nextStage.gates); g.pending.push(...g.nextStage.waves)
