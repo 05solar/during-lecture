@@ -1,8 +1,9 @@
 // Three.js scene, shared geometry, bounded instance pools, and explicit GPU cleanup.
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { formation, formationLayout, formatCount, gateLabel, type RushState } from './engine'
+import { formation, formationLayout, gateLabel, type RushState } from './engine'
 import { WORLDS } from './campaign'
+import { loadActors, type Actor } from './models'
 
 export function createScene(host: HTMLElement, options: { preview?: boolean; quality?: 'auto' | 'low' | 'high'; world?: number } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: options.quality !== 'low', alpha: false, powerPreference: 'high-performance' })
@@ -60,13 +61,9 @@ export function createScene(host: HTMLElement, options: { preview?: boolean; qua
     const material = new THREE.SpriteMaterial({ map: texture, depthWrite: false, toneMapped: false }); labelMaterials.add(material)
     const sprite = new THREE.Sprite(material); sprite.scale.set(width, height, 1); sprite.userData.text = text; return sprite
   }
-  function updateLabel(sprite: THREE.Sprite, text: string) {
-    if (sprite.userData.text === text) return
-    const canvas = sprite.material.map!.image as HTMLCanvasElement, ctx = canvas.getContext('2d')!
-    ctx.clearRect(0, 0, 512, 192); ctx.font = `900 ${text.length > 6 ? 74 : text.length > 4 ? 100 : 138}px system-ui, sans-serif`
-    ctx.fillText(text, 256, 103); sprite.material.map!.needsUpdate = true; sprite.userData.text = text
-  }
   function removeObject(object: THREE.Object3D) {
+    const actor = object.userData.actor as Actor | undefined
+    if (actor) { actor.dispose(); actors.delete(actor) }
     object.traverse(child => {
       if (child instanceof THREE.Sprite && labelMaterials.has(child.material)) {
         child.material.map?.dispose(); child.material.dispose(); labelMaterials.delete(child.material)
@@ -143,10 +140,14 @@ export function createScene(host: HTMLElement, options: { preview?: boolean; qua
   const plate = mesh(player, cylinder, palette.blue, 0, 0.18, 0.9, 1.65, 0.24, 2.3)
   const underPlate = mesh(player, cylinder, palette.dark, 0, 0.08, 0.9, 1.5, 0.15, 2.1)
   const leader = new THREE.Group(); player.add(leader)
-  mesh(leader, rounded, palette.blue, 0, 0.63, 1.8, 0.58, 0.7, 0.4)
-  mesh(leader, sphere, palette.white, 0, 1.23, 1.8, 0.38, 0.39, 0.36)
-  mesh(leader, box, palette.dark, 0, 1.26, 1.48, 0.48, 0.17, 0.13)
-  for (const x of [-0.22, 0.22]) mesh(leader, box, palette.dark, x, 0.26, 1.8, 0.18, 0.4, 0.22)
+  let disposed = false, library: Awaited<ReturnType<typeof loadActors>> | null = null, hero: Actor | null = null
+  const actors = new Set<Actor>()
+  renderer.domElement.dataset.actors = 'loading'
+  const ready = loadActors().then(loaded => {
+    if (disposed) { loaded.dispose(); return }
+    library = loaded; hero = library.create('hero', 2.7, Math.PI); leader.add(hero.root); actors.add(hero)
+    renderer.domElement.dataset.actors = 'ready'
+  })
   // Every cannon is visible, but each shared part takes one draw call for the entire formation.
   const gunParts = [
     { geometry: box, material: palette.blue, y: 0.43, z: 0, scale: [0.34, 0.38, 0.4] },
@@ -184,38 +185,16 @@ export function createScene(host: HTMLElement, options: { preview?: boolean; qua
     scene.add(group); gates.set(gate.id, group); return group
   }
   function buildEnemy(boss: boolean, kind = 0) {
-    const group = new THREE.Group(), body = new THREE.Group(); group.add(body)
-    mesh(body, rounded, palette.orange, 0, 0.8, 0, 0.8, 0.85, 0.7)
-    mesh(body, rounded, palette.dark, 0, 1.2, 0.13, 0.83, 0.3, 0.6)
-    mesh(body, box, palette.yellow, 0, 1.22, 0.45, 0.57, 0.095, 0.07)
-    mesh(body, box, palette.white, 0, 0.73, 0.38, 0.28, 0.22, 0.08)
-    mesh(body, cylinder, palette.dark, 0, .55, -.42, .22, .6, .22)
-    if (kind === 1) {
-      for (const x of [-.52,.52]) mesh(body, rounded, palette.white, x, .92, .28, .42, .65, .3)
-      mesh(body, rounded, palette.dark, 0, .65, .47, .5, .35, .16)
-    } else if (kind === 2) {
-      for (const x of [-.6,.6]) { const wing = mesh(body, rounded, palette.orange, x, 1.35, -.15, .18, .8, .5); wing.rotation.z = -x * .65 }
-      mesh(body, sphere, palette.glow, 0, .75, .45, .15, .15, .1)
-    }
-    for (const x of [-0.55, 0.55]) {
-      mesh(body, box, palette.orange, x, 0.74, 0, 0.25, 0.57, 0.3)
-      mesh(group, box, palette.dark, x * 0.45, 0.23, 0, 0.24, 0.4, 0.34)
-    }
-    if (boss) {
-      group.scale.setScalar(3)
-      for (const x of [-0.7, 0.7]) {
-        mesh(body, box, palette.dark, x, 1.25, 0.12, 0.35, 0.35, 1.1)
-        mesh(body, box, palette.yellow, x, 1.25, 0.7, 0.26, 0.26, 0.13)
-        const fin = mesh(body, box, palette.orange, x, 1.65, -0.2, 0.16, 0.7, 0.4); fin.rotation.z = -x * 0.4
-      }
-    } else group.scale.setScalar(1.3)
-    const tag = label('', '#20394a', boss ? 1.6 : 1.25, boss ? 0.48 : 0.45)
-    tag.position.set(0, boss ? 2.05 : 1.8, 0); group.add(tag); group.userData.hpLabel = tag
+    const group = new THREE.Group()
+    const actor = library!.create(boss ? kind === 1 ? 'heavy' : 'mech' : kind === 1 ? 'heavy' : kind === 2 ? 'drone' : 'scout', boss ? 5.2 : kind === 1 ? 2.3 : 1.8, 0)
+    group.add(actor.root); group.userData.actor = actor; actors.add(actor)
     scene.add(group); return group
   }
-  const bulletGeo = new THREE.BoxGeometry(0.085, 0.085, 0.65); geometries.push(bulletGeo)
-  const bulletMat = new THREE.MeshBasicMaterial({ color: '#f9e9a0', toneMapped: false }); materials.push(bulletMat)
+  const bulletGeo = new THREE.BoxGeometry(.24, .24, 1.8), coreGeo = new THREE.BoxGeometry(.105, .105, 1.85); geometries.push(bulletGeo, coreGeo)
+  const bulletMat = new THREE.MeshBasicMaterial({ color: '#087da9', toneMapped: false, fog: false })
+  const coreMat = new THREE.MeshBasicMaterial({ color: '#d7ffff', toneMapped: false, fog: false }); materials.push(bulletMat, coreMat)
   let bullets = new THREE.InstancedMesh(bulletGeo, bulletMat, 256); bullets.frustumCulled = false; scene.add(bullets)
+  let cores = new THREE.InstancedMesh(coreGeo, coreMat, 256); cores.frustumCulled = false; scene.add(cores)
   const particleMat = new THREE.MeshBasicMaterial({ color: '#ffffff' }); materials.push(particleMat)
   const particles = new THREE.InstancedMesh(box, particleMat, 240); particles.frustumCulled = false; scene.add(particles)
   const dummy = new THREE.Object3D(), color = new THREE.Color()
@@ -246,7 +225,8 @@ export function createScene(host: HTMLElement, options: { preview?: boolean; qua
     plate.scale.set(Math.max(0.8, layout.width / 2 + 0.25), 0.24, depth / 2 + 0.65)
     plate.position.z = depth / 2
     underPlate.scale.set(plate.scale.x * 0.95, 0.15, plate.scale.z * 0.95); underPlate.position.z = plate.position.z
-    leader.position.z = Math.max(0, depth - 1.25)
+    leader.position.z = depth + .4
+    hero?.update(reducedMotion.matches ? 0 : g.time, g.phase === 'playing')
     renderer.domElement.dataset.formationWidth = layout.width.toFixed(3)
     renderer.domElement.dataset.gunModels = String(layout.count)
     gunParts.forEach((part, index) => {
@@ -276,25 +256,29 @@ export function createScene(host: HTMLElement, options: { preview?: boolean; qua
     const ids = new Set(g.enemies.map(e => e.id))
     for (const [id, object] of enemies) if (!ids.has(id)) { removeObject(object); enemies.delete(id) }
     for (const enemy of g.enemies) {
+      if (!library) continue
       let object = enemies.get(enemy.id)
       if (!object) { object = buildEnemy(enemy.boss, enemy.kind); enemies.set(enemy.id, object) }
       object.position.set(enemy.x, 0, g.distance - enemy.at)
       object.rotation.z = reducedMotion.matches ? 0 : Math.sin(g.time * (enemy.boss ? 4 : 10) + enemy.id) * 0.045
-      object.children[0].position.y = enemy.flash > 0 ? 0.08 : 0
-      if (g.time >= (object.userData.nextLabel ?? 0)) {
-        updateLabel(object.userData.hpLabel, formatCount(enemy.hp)); object.userData.nextLabel = g.time + 0.12
-      }
+      const actor = object.userData.actor as Actor
+      actor.root.position.y = enemy.flash > 0 ? .1 : 0
+      actor.update(reducedMotion.matches ? 0 : g.time + enemy.id * .17, g.phase === 'playing')
     }
     if (bullets.instanceMatrix.count < g.bullets.length) {
       scene.remove(bullets); bullets.dispose()
+      scene.remove(cores); cores.dispose()
       bullets = new THREE.InstancedMesh(bulletGeo, bulletMat, 2 ** Math.ceil(Math.log2(g.bullets.length))); bullets.frustumCulled = false; scene.add(bullets)
+      cores = new THREE.InstancedMesh(coreGeo, coreMat, bullets.instanceMatrix.count); cores.frustumCulled = false; scene.add(cores)
     }
-    bullets.count = g.bullets.length
+    bullets.count = g.bullets.length; cores.count = bullets.count
     for (let i = 0; i < bullets.count; i++) {
-      const b = g.bullets[i]; dummy.position.set(b.x, 0.73, g.distance - b.at)
+      const b = g.bullets[i]; dummy.position.set(b.x, .95, g.distance - b.at)
       dummy.scale.set(1, 1, 1); dummy.rotation.set(0, -Math.atan2(b.vx, 62), 0); dummy.updateMatrix(); bullets.setMatrixAt(i, dummy.matrix)
+      dummy.position.y += .13; dummy.updateMatrix(); cores.setMatrixAt(i, dummy.matrix)
     }
-    bullets.instanceMatrix.needsUpdate = true
+    bullets.instanceMatrix.needsUpdate = true; cores.instanceMatrix.needsUpdate = true
+    renderer.domElement.dataset.projectiles = String(bullets.count)
     particles.count = reducedMotion.matches ? 0 : Math.min(g.particles.length, 240)
     for (let i = 0; i < particles.count; i++) {
       const p = g.particles[i]; dummy.position.set(p.x, Math.max(0.1, p.y), g.distance - p.at); dummy.scale.setScalar(Math.min(0.18, p.life * 0.4)); dummy.rotation.set(p.life * 8, p.life * 3, 0); dummy.updateMatrix()
@@ -306,12 +290,13 @@ export function createScene(host: HTMLElement, options: { preview?: boolean; qua
     renderer.render(scene, camera)
   }
   function dispose() {
+    disposed = true; actors.forEach(actor=>actor.dispose()); actors.clear(); library?.dispose()
     observer.disconnect(); renderer.setAnimationLoop(null)
     geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose()); textures.forEach(t => t.dispose())
     labelMaterials.forEach(m => { m.map?.dispose(); m.dispose() }); labelMaterials.clear()
     gunParts.forEach(part => part.instances.dispose())
-    bullets.dispose(); particles.dispose(); sun.shadow.dispose()
+    bullets.dispose(); cores.dispose(); particles.dispose(); sun.shadow.dispose()
     renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove()
   }
-  return { render, dispose, renderer }
+  return { render, dispose, renderer, ready }
 }

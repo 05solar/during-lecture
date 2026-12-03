@@ -1,0 +1,18 @@
+Quaternius - Ultimate Space Kit (March 2023)
+Author: Quaternius
+License: Creative Commons Zero v1.0 Universal (CC0 1.0)
+License text: https://creativecommons.org/publicdomain/zero/1.0/legalcode
+Official source: https://quaternius.com/packs/ultimatespacekit.html
+Official distribution: https://drive.google.com/drive/folders/17F8HlI2zPTlo32aieW5YPPwOk78xo-2m
+Downloaded: 2026-12-03
+
+Local file -> Original asset / Google Drive file ID
+hero.glb -> Astronaut_RaeTheRedPanda.gltf / 1HH7OR-nz1ADQ1thH0yI6WJrqEGpl7Jp8
+mech.glb -> Mech_FinnTheFrog.gltf / 1tchIaQDzXrrxYIDxsbq-I2llkwG8SBka
+scout.glb -> Enemy_Small.gltf / 1CTw_4pwI-pV3IkzrAPiNXDbgQjNUFQf-
+heavy.glb -> Enemy_Large.gltf / 1mzJgOfXEN3siBQiTSy1nk__nG5ck3w9E
+drone.glb -> Enemy_Flying.gltf / 1WNYvXn0SibpMFn4W5jid8B9kqW_tnPkg
+
+Changes: self-contained glTF converted losslessly to GLB using
+app/scripts/pack-gaterush-models.mjs; runtime scale/orientation and animation selection.
+No third-party asset server is contacted during gameplay.

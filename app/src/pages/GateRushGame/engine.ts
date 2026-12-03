@@ -25,7 +25,7 @@ const mul = (value: bigint): Operation => ({ kind: 'multiply', value })
 const sub = (value: bigint): Operation => ({ kind: 'subtract', value })
 const div = (value: bigint): Operation => ({ kind: 'divide', value })
 const max = (a: bigint, b: bigint) => a > b ? a : b
-export const gateLabel = (op: Operation) => `${{ add: '+', multiply: '×', subtract: '−', divide: '÷' }[op.kind]}${op.value}`
+export const gateLabel = (op: Operation) => `${{ add: '+', multiply: '×', subtract: '−', divide: '÷' }[op.kind]}${op.value >= 10000n ? formatCount(op.value) : op.value}`
 export function formatCount(value: bigint): string {
   if (value < 10000n) return value.toLocaleString('ko-KR')
   const units: [bigint, string][] = [[1000000000000n, '조'], [100000000n, '억'], [10000n, '만']]
@@ -64,6 +64,10 @@ export function buildStage(index: number, start = 0, startingGuns = 3n): Stage {
     if (j % 3 === 0) { left = add(4n * level * level + BigInt(j) * level); right = sub(2n * level + BigInt(j)) }
     else if (j % 3 === 1) { left = add(3n * level + BigInt(j - 1) * level); right = mul(2n + level / 3n) }
     else { left = mul(2n + (level + 1n) / 2n); right = div(2n) }
+    if (j === count - 1) { left = mul(2n + (level + 1n) / 2n); right = add(3n * level) }
+    if (j === count - 2 || (j % 5 === 3 && j < count - 1)) {
+      left = sub(max(1n, expectedGuns / BigInt(4 + j % 3))); right = div(2n + BigInt(index % 2))
+    }
     if (index % 2) [left, right] = [right, left]
     const at = start + 34 + j * 34
     gates.push({ id: index * (index + 5) / 2 + j, at, left, right, passed: false, stage: index })
@@ -90,6 +94,9 @@ export function buildCampaignStage(mission: Mission): Stage {
     const gain = BigInt(4 + mission.chapter * 4 + mission.local + j * (mission.chapter + 1) + Math.floor(random() * 4))
     let left = j % 3 === 2 ? mul(BigInt(2 + Math.floor(mission.chapter / 3) + Number(mission.local >= 10))) : add(gain)
     let right = j % 3 === 1 ? mul(2n + BigInt(mission.chapter >= 5)) : j % 3 === 2 ? div(2n) : sub(BigInt(2 + Math.floor(random() * (mission.local + 3))))
+    if (j === mission.gateCount - 2 || (j % 5 === 3 && j < mission.gateCount - 1)) {
+      left = sub(max(1n, expectedGuns / BigInt(4 + mission.local % 3))); right = div(2n + BigInt(mission.chapter % 2))
+    }
     if (random() > 0.5) [left, right] = [right, left]
     const at = 30 + j * mission.spacing
     gates.push({ id: j, at, left, right, passed: false, stage: mission.id - 1 })

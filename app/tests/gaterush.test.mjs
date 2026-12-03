@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
 const source = buildSync({ entryPoints: ['src/pages/GateRushGame/engine.ts'], bundle: true, write: false, platform: 'node', format: 'esm' }).outputFiles[0].text
-const { createRun, createCampaignRun, buildStage, stepRun, applyOperation, formationLayout, formatCount, ROAD_LIMIT, FIXED_STEP, VOLLEY_SAMPLES } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const { createRun, createCampaignRun, buildStage, stepRun, applyOperation, formationLayout, formatCount, gateLabel, ROAD_LIMIT, FIXED_STEP, VOLLEY_SAMPLES } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const tick = (g, direction = 0, target = null) => stepRun(g, FIXED_STEP, direction, target)
 const quiet = () => { const g = createRun('playing'); g.pending = []; return g }
 const enemy = (hp, at, boss = false, x = 0, id = 1000) => ({ id, x, at, hp, maxHp: hp, boss, sector: 0, flash: 0 })
@@ -15,6 +15,7 @@ test('uncapped arithmetic stays exact beyond safe integers, supports floor divis
   assert.equal(applyOperation(7n, { kind: 'divide', value: 2n }), 3n)
   assert.equal(applyOperation(2n, { kind: 'subtract', value: 5n }), 0n)
   assert.ok(!formatCount(huge).includes('Infinity'))
+  assert.ok(gateLabel({kind:'subtract',value:huge}).length<24)
 })
 test('each gate resolves exactly one side once; negative gates can end a run', () => {
   for (const [x, expected] of [[-0.01, 7n], [0, 1n], [2, 1n]]) {
@@ -47,6 +48,26 @@ test('paused and ended states freeze; movement stays bounded and formations keep
   for (let i = 0; i < 120; i++) tick(g, -1); assert.equal(g.x, -ROAD_LIMIT)
   let width = 0
   for (const count of [3n, 48n, 144n, 1000n, 10000n, 10n ** 100n, 10n ** 1000n]) { const layout = formationLayout(count); assert.ok(layout.width > width); assert.ok(Number.isFinite(layout.width)); width = layout.width }
+})
+
+test('every campaign and endless stage contains a real two-loss choice with a survivable planned route', () => {
+  const stages = Array.from({length:120},(_,i)=>createCampaignRun(i+1).stage)
+  let endless = buildStage(0)
+  for (let i=0;i<25;i++) { stages.push(endless); endless=buildStage(i+1,endless.end,endless.expectedGuns) }
+  for (const stage of stages) {
+    const losses = stage.gates.filter(g=>[g.left,g.right].every(op=>['subtract','divide'].includes(op.kind)))
+    assert.ok(losses.length>0,`stage ${stage.index} needs two-loss choices`)
+    for (const gate of losses) {
+      assert.equal(gate.left.kind==='divide'?gate.left.value>1n:gate.left.value>0n,true)
+      assert.equal(gate.right.kind==='divide'?gate.right.value>1n:gate.right.value>0n,true)
+      for (const x of [-2,2]) {
+        const g=quiet(); g.guns=1000n; g.x=x; g.distance=gate.at-.01; g.gates=[structuredClone(gate)]
+        g.stage={...stage,end:gate.at+100}; const chosen=x<0?gate.left:gate.right
+        tick(g); assert.equal(g.guns,applyOperation(1000n,chosen)); assert.ok(g.guns<1000n)
+      }
+    }
+    assert.ok(stage.expectedGuns>0n)
+  }
 })
 test('volley samples preserve every gun and do not cap aggregate damage', () => {
   for (const count of [12n, 144n, 10000n, 10n ** 100n + 17n]) {
