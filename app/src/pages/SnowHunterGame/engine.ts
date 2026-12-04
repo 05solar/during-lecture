@@ -9,7 +9,8 @@ export type Trace = { x:number; z:number; tx:number; tz:number; life:number }
 export type Effect = { x:number; z:number; life:number; kind:'snow'|'coin'|'pickup' }
 export type State = { phase:Phase; progress:Progress; time:number; x:number; z:number; yaw:number; hp:number; moving:boolean; attackIn:number; swing:number; attackSerial:number; pendingHit:{target:number;at:number;rifle:boolean}|null; target:number; invincible:number; recallIn:number; rescueIn:number; sellIn:number; shopLatch:boolean; bears:Bear[]; drops:Drop[]; transfers:Transfer[]; traces:Trace[]; effects:Effect[]; nextId:number; notice:string; noticeTime:number; revision:number; shotSerial:number; sellSerial:number; hitSerial:number }
 export const transferDuration = (kind:Transfer['kind']) => kind==='sale'?.4:kind==='cash'?.65:.7
-export const attackDuration = (rifle:boolean) => rifle?.32:.6
+export const attackDuration = (rifle:boolean) => rifle?.32:.68
+export const attackImpact = (rifle:boolean) => rifle?.1:.4
 export const SAVE_KEY = 'minigame-arcade:snowhunter:v1'
 export const STEP = 1/60
 export const SELL = {x:-6,z:8}, SHOP = {x:6,z:8}, CAMP = {x:0,z:7}
@@ -110,7 +111,7 @@ export function step(g:State,dt:number,mx=0,mz=0):void {
   const rifle=g.progress.levels.weapon>=3,range=rifle?7:2.9
   const target=g.bears.filter(b=>b.hp>0&&distance(g,b)<range).sort((a,b)=>distance(g,a)-distance(g,b))[0]
   g.target=target?.id??-1
-  if(target&&g.attackIn<=0&&!g.pendingHit){g.attackIn=Math.max(.32,.72-g.progress.levels.weapon*.04);g.swing=attackDuration(rifle);g.attackSerial++;g.pendingHit={target:target.id,at:g.time+(rifle?.1:.24),rifle};g.yaw=Math.atan2(target.x-g.x,target.z-g.z)}
+  if(target&&g.attackIn<=0&&!g.pendingHit){g.attackIn=rifle?Math.max(.32,.72-g.progress.levels.weapon*.04):Math.max(.72,.78-g.progress.levels.weapon*.03);g.swing=attackDuration(rifle);g.attackSerial++;g.pendingHit={target:target.id,at:g.time+attackImpact(rifle),rifle};g.yaw=Math.atan2(target.x-g.x,target.z-g.z)}
   if(g.pendingHit&&g.time>=g.pendingHit.at){const hit=g.bears.find(b=>b.id===g.pendingHit!.target&&b.hp>0),firing=g.pendingHit.rifle;g.pendingHit=null
     if(hit&&distance(g,hit)<(firing?7.5:3.4)){g.shotSerial++;g.yaw=Math.atan2(hit.x-g.x,hit.z-g.z);hit.hp-=damage(g.progress);hit.hit=.18
       if(firing)g.traces.push({x:g.x,z:g.z,tx:hit.x,tz:hit.z,life:.14})

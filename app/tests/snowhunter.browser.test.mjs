@@ -86,10 +86,33 @@ test('the imported skeleton moves its limbs and the rifle points toward the aime
     const loader=new GLTFLoader(),[person,axe]=await Promise.all([loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter.glb'),loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter-axe.glb')])
     const actor=createHunter(person,axe),g=engine.createState(engine.freshProgress(),'playing');g.yaw=0
     const hand=()=>{let hand;actor.root.traverse(o=>{if(o.name.replace(/[_.]/g,'')==='handslotr')hand=o});return hand.getWorldPosition(new THREE.Vector3()).toArray()}
-    g.moving=true;actor.update(g,.1,false);const first=hand();actor.update(g,.3,false);const second=hand()
-    g.moving=false;g.progress.levels.weapon=3;g.target=1;actor.update(g,.2,false);actor.update(g,.3,false)
+    actor.update(g,0,false);g.moving=true;g.z+=.53;actor.update(g,.1,false);const first=hand();g.z+=1.59;actor.update(g,.3,false);const second=hand()
+    g.moving=false;g.progress.levels.weapon=3;g.target=1;g.bears=[{...g.bears[0],id:1,x:g.x,z:g.z+5}];actor.update(g,.2,false);actor.update(g,.3,false)
     const rifle=actor.root.getObjectByName('hunter-rifle'),q=rifle.getWorldQuaternion(new THREE.Quaternion()),barrel=new THREE.Vector3(1,0,0).applyQuaternion(q).toArray()
     actor.update(g,.2,true);const still=hand();actor.update(g,.4,true);const stillAgain=hand();actor.dispose();return {first,second,barrel,still,stillAgain}
   })
   assert.notDeepEqual(result.first,result.second);assert.ok(result.barrel[2]>.7,JSON.stringify(result.barrel));assert.deepEqual(result.still,result.stillAgain)
+})
+
+test('locomotion continues under attacks, conserves pose weights and turns without a snap',async()=>{
+  await page.goto(base)
+  const result=await page.evaluate(async()=>{
+    const [THREE,{GLTFLoader},{clone},{createHunter},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/node_modules/three/examples/jsm/utils/SkeletonUtils.js'),import('/src/pages/SnowHunterGame/hunter.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    const loader=new GLTFLoader(),[person,axe]=await Promise.all([loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter.glb'),loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter-axe.glb')])
+    const make=()=>createHunter({...person,scene:clone(person.scene)},{...axe,scene:clone(axe.scene)}),a=make(),b=make(),g=engine.createState(),control=engine.createState();g.yaw=control.yaw=0;g.bears=[];control.bears=[];g.phase=control.phase='playing';a.update(g,0,false);b.update(control,0,false)
+    const pose=(actor,name)=>{let bone;actor.root.traverse(o=>{if(o.name.replace(/[_.]/g,'')===name)bone=o});return bone.getWorldPosition(new THREE.Vector3()).sub(actor.root.position)}
+    const tick=()=>{g.z+=5.3/60;control.z=g.z;g.moving=control.moving=true;a.update(g,1/60,false);b.update(control,1/60,false)}
+    for(let i=0;i<60;i++)tick()
+    const feet=[],hands=[],weights=[],phases=[];g.attackSerial++;g.swing=engine.attackDuration(false)
+    for(let i=0;i<41;i++){g.swing=Math.max(0,engine.attackDuration(false)-i/60);tick();feet.push(pose(a,'footl').distanceTo(pose(b,'footl')));hands.push(pose(a,'handslotr').distanceTo(pose(b,'handslotr')));weights.push([a.diagnostics.lowerWeight,a.diagnostics.upperWeight]);phases.push(a.diagnostics.gaitPhase)}
+    g.swing=0;let maxTurn=0,previous=a.root.rotation.y
+    for(let i=0;i<45;i++){g.z-=5.3/60;a.update(g,1/60,false);const difference=Math.atan2(Math.sin(a.root.rotation.y-previous),Math.cos(a.root.rotation.y-previous));maxTurn=Math.max(maxTurn,Math.abs(difference));previous=a.root.rotation.y}
+    const paused=pose(a,'handslotr').toArray(),phase=a.diagnostics.gaitPhase;a.update(g,0,false);const pausedAgain=pose(a,'handslotr').toArray(),phaseAgain=a.diagnostics.gaitPhase
+    g.moving=false;for(let i=0;i<60;i++)a.update(g,1/60,false);const stopped=a.diagnostics.moveWeight
+    a.dispose();b.dispose();return {feet,hands,weights,phases,maxTurn,paused,pausedAgain,phase,phaseAgain,stopped}
+  })
+  assert.ok(Math.max(...result.feet)<.003,'attacks must not interrupt moving legs');assert.ok(Math.max(...result.hands)>.2,'attack must still move upper body')
+  for(const [lower,upper] of result.weights){assert.ok(Math.abs(lower-1)<1e-6);assert.ok(Math.abs(upper-1)<1e-6)}
+  for(let i=1;i<result.phases.length;i++)assert.ok((result.phases[i]-result.phases[i-1]+1)%1<.04,'continuous gait phase')
+  assert.ok(result.maxTurn<=9/60+.0001);assert.deepEqual(result.paused,result.pausedAgain);assert.equal(result.phase,result.phaseAgain);assert.ok(result.stopped<.001)
 })

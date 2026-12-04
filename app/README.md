@@ -149,8 +149,8 @@ app/                          레포의 app/ 하위 = 이 프로젝트 루트
 - `SnowHunterGame.tsx` / `.css`: 시작·상점·일시정지 화면, HUD, 키보드·포인터 입력, 고정 시간 루프, 저장·효과음.
 - `engine.ts`: 사냥·피격·수집·판매·강화·사냥터·목표 규칙과 저장 검증. 공격 준비 후 타격·사격 시점에 피해가 들어가며, 곰이 쓰러지기 시작한 뒤 0.7초에 고기가 생성된다. 고기는 하나씩 포물선으로 올라와 머리 위에 쌓인다. 판매 시 고기가 상점으로 날아가고 지폐 묶음이 옆 운반 더미로 돌아온다. 보유 금액에 따라 돈 더미가 커지고 강화 지출·귀환·저장 복원에도 동기화된다. 큰 금액은 고액 묶음으로 압축 표시하며 실제 골드는 HUD의 정확한 값을 사용한다.
 - `scene.ts`: Three.js 캠프·설원·독립 스켈레톤 곰·발자국·운반물·탄환 렌더링과 자원 해제. 곰은 다리·목이 접히고 옆으로 넘어지는 사망 애니메이션 후 사라진다. 가까운 상점 지붕은 걷어내 거래 장면을 가리지 않는다.
-- `hunter.ts`: KayKit 주인공의 실제 걷기·대기·도끼 공격·양손 사격 클립과 손뼈에 부착한 무기. `animation.ts`: 수집·판매·현금 이동의 시간, 포물선, 더미 배치와 사망 자세 계산.
-- `assets/hunter.glb` / `hunter-axe.glb`: [KayKit Adventurers 1.0](https://kaylousberg.itch.io/kaykit-adventurers)의 Rogue Hooded와 한손 도끼, CC0. 원본에서 필요한 7개 클립을 남기고 사용하지 않는 버퍼·장비를 제거해 약 560KB로 패키징했다. `assets/prepare-assets.py`가 고정 리비전의 공식 파일로 재생성한다.
+- `hunter.ts`: 걷기·달리기·옆걸음·뒷걸음과 상체 조준·공격을 별도로 혼합한다. 실제 이동 거리로 보행 주기를 진행해 이동 공격 중에도 발걸음이 끊기지 않고, 정지·출발·방향 전환을 부드럽게 연결한다. 원본 도끼 동작의 내려치는 시점에 피해를 맞추고 소총은 조준을 유지한 채 짧게 반동을 준다. `animation.ts`: 수집·판매·현금 이동의 시간, 포물선, 더미 배치와 사망 자세 계산.
+- `assets/hunter.glb` / `hunter-axe.glb`: [KayKit Adventurers 1.0](https://kaylousberg.itch.io/kaykit-adventurers)의 Rogue Hooded와 한손 도끼, CC0. 원본에서 필요한 9개 클립을 남기고 사용하지 않는 버퍼·장비를 제거해 약 652KB로 패키징했다. `assets/prepare-assets.py`가 고정 리비전의 공식 파일로 재생성한다.
 - `assets/polar-bear.glb`: [vinish.dev의 Polar Bear](https://vinish.dev/free-3d-models/bears#polar-bear), CC BY 4.0. 저작자·출처·라이선스·런타임 변경 사항을 `assets/LICENSE.txt`와 일시정지 화면에 표시한다. 배경·운반물·소총·곰 사망 동작·표지 SVG는 자체 제작했다.
 - `tests/snowhunter.test.mjs` / `tests/snowhunter.browser.test.mjs`: 첫 사냥부터 판매·강화까지, 장비·해금 조건, 구조·일시정지·저장 복원, 실제 WebGL 및 모바일·입력·로딩 재시도 검증.
 

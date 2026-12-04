@@ -95,7 +95,7 @@ test('a fresh expedition can fund all four regions and complete all ten objectiv
 test('melee damage waits for impact; death precedes collectible meat and pickup transfers reserve exactly once',()=>{
   const g=live();g.x=-4;g.z=-5;g.bears=g.bears.slice(0,1);const b=g.bears[0];b.hp=1
   step(g,STEP);assert.equal(b.hp,1);assert.ok(g.pendingHit);assert.equal(g.attackSerial,1)
-  run(g,.3);assert.equal(b.mode,'dead');assert.equal(g.progress.bag,0);assert.ok(g.drops[0].readyAt>g.time)
+  run(g,.3);assert.equal(b.hp,1);run(g,.15);assert.equal(b.mode,'dead');assert.equal(g.progress.bag,0);assert.ok(g.drops[0].readyAt>g.time)
   run(g,.75);assert.equal(g.progress.bag,8);assert.equal(g.transfers.filter(t=>t.kind==='pickup').length,8)
   assert.equal(new Set(g.transfers.map(t=>t.id)).size,8);assert.deepEqual(g.transfers.map(t=>t.slot),[0,1,2,3,4,5,6,7])
   const events=structuredClone(g.transfers),time=g.time;g.phase='paused';run(g,5);assert.deepEqual(g.transfers,events);assert.equal(g.time,time)

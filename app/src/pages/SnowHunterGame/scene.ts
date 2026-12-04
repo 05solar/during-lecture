@@ -120,7 +120,7 @@ export function createScene(host:HTMLElement) {
     light.position.set(focus.x-18,34,focus.z+17);light.target.position.copy(focus)
     for(const roof of stallRoofs)for(const part of roof.parts)part.visible=distance(g,{x:roof.x,z:8})>4
     if(hunter)renderer.domElement.dataset.hunterClip=hunter.update(g,dt,reduced.matches)
-    carry.position.set(g.x,0,g.z);carry.rotation.y=g.yaw;carry.rotation.z=reduced.matches||!g.moving?0:Math.sin(g.time*9)*.025
+    carry.position.set(g.x,0,g.z);carry.rotation.y=hunter?.root.rotation.y??g.yaw;carry.rotation.z=reduced.matches||!g.moving?0:Math.sin(g.time*9)*.025
     const pendingMeat=reduced.matches?0:g.transfers.filter(t=>t.kind==='pickup').length,pendingCash=reduced.matches?0:g.transfers.reduce((n,t)=>n+(t.kind==='cash'?t.amount:0),0)
     const count=Math.max(0,Math.min(72,g.progress.bag-pendingMeat));cargo.count=count;cargoFat.count=count
     function instance(o:THREE.InstancedMesh,i:number,pos:{x:number;y:number;z:number},sx:number,sy:number,sz:number,rot=0){dummy.position.set(pos.x,pos.y,pos.z);dummy.rotation.set(0,rot,0);dummy.scale.set(sx,sy,sz);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix)}

@@ -73,7 +73,7 @@ raw = download(PACK + 'Characters/gltf/Rogue_Hooded.glb')
 length = struct.unpack_from('<I', raw, 12)[0]
 doc = json.loads(raw[20:20 + length])
 binary = raw[28 + length:]
-keep = {'Idle', 'Running_A', 'Walking_A', '1H_Melee_Attack_Chop', '2H_Ranged_Aiming', '2H_Ranged_Shooting', 'PickUp'}
+keep = {'Idle', 'Running_A', 'Walking_A', 'Running_Strafe_Left', 'Running_Strafe_Right', 'Walking_Backwards', '1H_Melee_Attack_Chop', '2H_Ranged_Aiming', '2H_Ranged_Shoot'}
 doc['animations'] = [a for a in doc['animations'] if a['name'] in keep]
 for node in doc['nodes']:
     if node.get('name') in {'Knife_Offhand', '1H_Crossbow', '2H_Crossbow', 'Knife', 'Throwable'}:
