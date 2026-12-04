@@ -1,0 +1,54 @@
+import { test,before,after,beforeEach,afterEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { createServer } from 'vite'
+let server,browser,context,page,base
+const errors=[],key='minigame-arcade:snowhunter:v1'
+before(async()=>{server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'silent'});await server.listen();base=`http://127.0.0.1:${server.httpServer.address().port}`;browser=await chromium.launch({headless:true,args:['--enable-unsafe-swiftshader']})})
+after(async()=>{await browser?.close();await server?.close()})
+beforeEach(async()=>{errors.length=0;context=await browser.newContext({viewport:{width:1440,height:1080}});page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.clock.install({time:new Date('2026-12-04T04:00:00Z')});await page.clock.pauseAt(new Date('2026-12-04T04:00:01Z'));await page.addInitScript(()=>{window.requestAnimationFrame=cb=>window.setTimeout(()=>cb(performance.now()),1000/30);window.cancelAnimationFrame=id=>clearTimeout(id)})})
+afterEach(async()=>{await context.close();assert.deepEqual(errors,[])})
+const ready=()=>page.waitForFunction(()=>document.querySelector('.snow-viewport canvas')?.dataset.actors==='ready',null,{polling:100})
+const goto=async()=>{await page.goto(`${base}/#/game/snowhunter`);await page.getByRole('dialog').waitFor();await ready();await page.clock.runFor(150)}
+const stat=name=>page.locator('.snow-stage').getAttribute(`data-${name}`)
+const shot=name=>page.screenshot({path:join(tmpdir(),`snowhunter-${name}.png`),fullPage:true})
+const move=async(key,ms)=>{await page.keyboard.down(key);await page.clock.runFor(ms);await page.keyboard.up(key);await page.clock.runFor(120)}
+const start=async()=>{await page.getByRole('button',{name:/^(사냥 시작|탐험 이어하기)$/}).click();await page.clock.runFor(150)}
+
+test('home card opens a real 3D outpost; responsive menu and HUD fit desktop and mobile',async()=>{
+  await page.goto(base);await page.locator('a.game-card[href="#/game/snowhunter"]').click();await ready();await page.clock.runFor(150)
+  assert.ok(await page.locator('.snow-viewport canvas').evaluate(c=>!!c.getContext('webgl2')));await shot('menu-desktop');await start();await shot('camp-desktop')
+  for(const width of [390,320,768]){await page.setViewportSize({width,height:844});await page.clock.runFor(150);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await shot(`camp-${width}`)}
+  await page.getByRole('button',{name:'일시 정지',exact:true}).click();await shot('pause-mobile');assert.ok(await page.getByRole('link',{name:'vinish.dev'}).isVisible())
+})
+test('real inputs complete a hunt, collect meat, sell it, buy equipment and persist the upgrade',async()=>{
+  await goto();await start();await move('a',750);await move('w',2200);await page.clock.runFor(4500)
+  assert.ok(Number(await stat('kills'))>=1);assert.ok(Number(await stat('bag'))>0);await shot('first-hunt')
+  await page.getByRole('button',{name:'캠프로 귀환',exact:true}).click();await page.clock.runFor(200);await move('a',1000);await page.clock.runFor(2000)
+  assert.equal(Number(await stat('bag')),0);assert.ok(Number(await stat('coins'))>=44);await shot('traded')
+  await move('d',1800);assert.equal(await stat('phase'),'shop');await shot('shop-desktop')
+  await page.getByRole('button',{name:'무기 강화 24 골드',exact:true}).click();assert.equal(Number(await stat('weapon')),1)
+  await page.getByRole('button',{name:'상점 닫기'}).click();await page.clock.runFor(500);assert.equal(await stat('phase'),'playing')
+  await page.reload();await ready();await page.clock.runFor(150);assert.equal(Number(await stat('weapon')),1);assert.ok(await page.getByRole('button',{name:'탐험 이어하기'}).isVisible())
+})
+test('pause, focus loss, pointer cancellation and audio work without stuck movement',async()=>{
+  await goto();await start();await page.getByRole('button',{name:'소리 켜기',exact:true}).click();assert.equal(await page.getByRole('button',{name:'소리 끄기',exact:true}).getAttribute('aria-pressed'),'true')
+  await move('w',600);await page.keyboard.press('p');const z=await stat('z');await page.clock.runFor(2000);assert.equal(await stat('z'),z);await page.keyboard.press('Escape');await page.clock.runFor(200);assert.equal(await stat('phase'),'playing')
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));assert.equal(await stat('phase'),'paused');await page.getByRole('button',{name:'계속 사냥하기',exact:true}).click()
+  const viewport=page.locator('.snow-viewport'),r=await viewport.boundingBox();await page.mouse.move(r.x+r.width*.5,r.y+r.height*.7);await page.mouse.down();await page.mouse.move(r.x+r.width*.5,r.y+r.height*.7-65);await page.clock.runFor(800)
+  await viewport.dispatchEvent('pointercancel',{pointerId:1});await page.clock.runFor(150);const afterCancel=await stat('z');await page.clock.runFor(800);assert.equal(await stat('z'),afterCancel);await page.mouse.up()
+})
+test('advanced saved progression unlocks all regions and keeps the shop usable on a narrow screen',async()=>{
+  await page.addInitScript(({key})=>localStorage.setItem(key,JSON.stringify({version:1,coins:8000,bag:20,levels:{weapon:5,pack:3,boots:2,trade:2},zone:0,kills:40,sold:90,earned:6000,quest:6,sound:false})),{key})
+  await goto();await start();await move('d',650);assert.equal(await stat('phase'),'shop')
+  for(let n=1;n<4;n++){await page.getByRole('button',{name:/G · 사냥터 개척/}).click();assert.equal(Number(await stat('zone')),n)}
+  await page.setViewportSize({width:320,height:844});await page.clock.runFor(150);await shot('shop-mobile');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
+  await page.getByRole('button',{name:'상점 닫기'}).click();await move('a',650);await move('w',5500);await shot('glacier-rifle');assert.ok(Number(await stat('z'))<-24)
+})
+test('asset failure is recoverable and unavailable storage does not stop a hunt',async()=>{
+  await page.route('**/*.glb',route=>route.abort());await page.goto(`${base}/#/game/snowhunter`);await page.getByRole('button',{name:'다시 시도'}).waitFor();assert.equal(await page.getByRole('button',{name:'사냥 시작',exact:true}).isDisabled(),true)
+  await page.unroute('**/*.glb');await page.getByRole('button',{name:'다시 시도'}).click();await ready();await page.clock.runFor(150);await start()
+  await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('storage disabled')};Storage.prototype.getItem=()=>{throw new Error('storage disabled')}});await move('a',750);await move('w',2200);await page.clock.runFor(4500);assert.ok(Number(await stat('kills'))>=1)
+})

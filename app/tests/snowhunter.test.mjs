@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { buildSync } from 'esbuild'
+const source=buildSync({entryPoints:['src/pages/SnowHunterGame/engine.ts'],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text
+const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,upgradeCost,unlockZone,recall,SELL,SHOP,ZONES,UPGRADES,openShop}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const run=(g,seconds,x=0,z=0)=>{for(let t=0;t<seconds;t+=STEP)step(g,STEP,x,z)}
+const live=()=>createState(freshProgress(),'playing')
+
+test('first hunt yields meat and quest gold; trading earns coins and permits a real upgrade',()=>{
+  const g=live();g.x=-4;g.z=-5;run(g,5)
+  assert.ok(g.progress.kills>=1);assert.ok(g.progress.bag>0);assert.equal(g.progress.quest,1)
+  assert.ok(g.hp>0);const meat=g.progress.bag,coins=g.progress.coins
+  assert.equal(recall(g),true);assert.equal(recall(g),false);Object.assign(g,SELL);run(g,2)
+  assert.equal(g.progress.bag,0);assert.equal(g.progress.sold,meat);assert.equal(g.progress.coins,coins+meat*4)
+  Object.assign(g,SHOP);run(g,STEP);assert.equal(g.phase,'shop')
+  assert.equal(buyUpgrade(g,'weapon'),true);assert.equal(g.progress.levels.weapon,1);assert.equal(g.progress.coins,coins+meat*4-24)
+})
+test('full bags retain uncollected meat, nearby drops merge, and selling frees capacity',()=>{
+  const g=live();g.progress.levels.weapon=8;g.progress.bag=capacity(g.progress);g.x=-4;g.z=-5;run(g,3)
+  assert.equal(g.progress.bag,capacity(g.progress));assert.ok(g.drops.length>0)
+  const pile=g.drops[0],b=g.bears.find(b=>b.mode==='dead');b.mode='idle';b.hp=1;b.x=pile.x;b.z=pile.z;g.attackIn=0;step(g,STEP)
+  assert.equal(g.drops.length,1);assert.ok(pile.count>=16)
+  g.progress.bag=0;g.x=pile.x;g.z=pile.z;step(g,STEP);assert.equal(g.progress.bag,capacity(g.progress));assert.ok(g.drops[0].count>0)
+})
+test('shop purchases are atomic, require proximity and cannot exceed equipment levels',()=>{
+  const g=live();g.progress.coins=1e7
+  assert.equal(buyUpgrade(g,'weapon'),false);g.phase='shop';assert.equal(buyUpgrade(g,'weapon'),false)
+  Object.assign(g,SHOP)
+  for(const u of UPGRADES){for(let n=0;n<u.max;n++)assert.equal(buyUpgrade(g,u.id),true);const coins=g.progress.coins;assert.equal(buyUpgrade(g,u.id),false);assert.equal(g.progress.coins,coins)}
+  g.progress.levels.weapon=0;g.progress.coins=23;assert.equal(buyUpgrade(g,'weapon'),false);assert.equal(g.progress.coins,23);assert.equal(upgradeCost(g.progress,'weapon'),24)
+})
+test('four regions unlock sequentially with both gold and weapon requirements',()=>{
+  const g=live();Object.assign(g,SHOP);openShop(g);g.progress.coins=10000
+  assert.equal(unlockZone(g),false)
+  for(let n=1;n<4;n++){g.progress.levels.weapon=ZONES[n].weapon;assert.equal(unlockZone(g),true);assert.equal(g.progress.zone,n);assert.equal(g.bears.length,(n+1)*4)}
+  assert.equal(unlockZone(g),false);assert.equal(g.bears.filter(b=>b.elite).length,1)
+})
+test('closed regions block travel and open passages respect the ice walls',()=>{
+  const g=live();g.x=0;g.z=-22;g.bears=[];run(g,2,0,-1);assert.equal(g.z,-23)
+  g.progress.zone=1;run(g,1,0,-1);assert.ok(g.z<-24)
+  g.x=10;g.z=-22;run(g,1,0,-1);assert.ok(g.z>=-22.8)
+  const a=live(),b=live();a.bears=[];b.bears=[];run(a,1,1,-1);run(b,1,0,-1)
+  assert.ok(Math.abs(Math.hypot(a.x,a.z-7)-Math.abs(b.z-7))<1e-6)
+})
+test('pause and shop freeze simulation; leaving the shop clears its entry latch',()=>{
+  const g=live();Object.assign(g,SHOP);step(g,STEP);assert.equal(g.phase,'shop');const saved=structuredClone(g);run(g,5,1,1);assert.deepEqual(g,saved)
+  g.phase='playing';step(g,STEP);assert.equal(g.phase,'playing');g.x=0;step(g,STEP);Object.assign(g,SHOP);step(g,STEP);assert.equal(g.phase,'shop')
+  g.phase='paused';const time=g.time;run(g,4);assert.equal(g.time,time)
+})
+test('failed hunts rescue the player, lose only a quarter of carried meat, and camp heals safely',()=>{
+  const g=live();g.x=-4;g.z=-5;g.progress.bag=12;g.hp=1;g.attackIn=100
+  const b=g.bears[0];b.x=g.x;b.z=g.z;b.mode='warn';b.timer=0;step(g,STEP)
+  assert.equal(g.phase,'rescue');assert.equal(g.progress.bag,9);run(g,2);assert.equal(g.phase,'playing');assert.equal(g.hp,100);assert.equal(g.z,7)
+  g.hp=70;run(g,2);assert.equal(g.hp,100)
+})
+test('rifles fire visible traces and bears respawn only after the hunter leaves',()=>{
+  const g=live();g.progress.levels.weapon=3;g.x=-4;g.z=-3;step(g,STEP);assert.equal(g.traces.length,1)
+  run(g,3);const b=g.bears.find(b=>b.mode==='dead');assert.ok(b);g.x=b.x;g.z=b.z;run(g,16);assert.equal(b.mode,'dead')
+  recall(g);run(g,1);assert.notEqual(b.mode,'dead');assert.equal(b.hp,b.maxHp)
+})
+test('saves roundtrip and reject corrupt, non-integer and out-of-range fields',()=>{
+  const p=freshProgress();p.coins=400;p.zone=2;p.levels.weapon=4;p.bag=10;p.sound=true
+  assert.deepEqual(restoreProgress(JSON.stringify(p)),p)
+  assert.deepEqual(restoreProgress('{oops'),freshProgress());assert.deepEqual(restoreProgress(null),freshProgress())
+  const restored=restoreProgress(JSON.stringify({...p,coins:-5,zone:99,bag:99,levels:{weapon:Infinity,boots:4.2,trade:100,pack:-1},quest:900}))
+  assert.equal(restored.coins,0);assert.equal(restored.zone,0);assert.equal(restored.bag,0);assert.deepEqual(restored.levels,freshProgress().levels)
+})
+
+test('a fresh expedition can fund all four regions and complete all ten objectives through play',()=>{
+  const g=live();let mode='hunt'
+  const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z)
+  function walk(target){
+    let tx=target.x,tz=target.z
+    for(let i=1;i<=g.progress.zone;i++){const wall=-2-i*22;if((g.z-wall)*(tz-wall)<0&&Math.abs(g.x)>2.7){tx=0;tz=g.z;break}}
+    const dx=tx-g.x,dz=tz-g.z,d=Math.hypot(dx,dz);step(g,STEP,d>.3?dx/d:0,d>.3?dz/d:0)
+  }
+  for(let n=0;n<60*3600&&g.progress.quest<10;n++){
+    const p=g.progress
+    if(g.phase==='rescue'){step(g,STEP);mode='sell';continue}
+    if(g.phase==='shop'){
+      while(p.levels.weapon<[2,3,5,7][p.zone]&&buyUpgrade(g,'weapon')){}
+      if(!unlockZone(g))for(const id of ['pack','trade','boots'])if(p.levels[id]<(id==='boots'?2:3)&&p.coins>=upgradeCost(p,id)*2)buyUpgrade(g,id)
+      g.phase='playing';mode='hunt'
+    }
+    if(mode==='hunt'&&(p.bag>=capacity(p)||g.hp<30)){if(recall(g))mode='sell';else walk({x:0,z:7});continue}
+    if(mode==='sell'){walk(SELL);if(distance(g,SELL)<2.8&&p.bag===0)mode='shop';continue}
+    if(mode==='shop'){walk(SHOP);continue}
+    const drop=g.drops.filter(d=>d.count>0).sort((a,b)=>distance(g,a)-distance(g,b))[0]
+    const bear=g.bears.filter(b=>b.hp>0).sort((a,b)=>distance(g,a)-distance(g,b))[0]
+    if(drop)walk(drop);else if(bear)walk(bear);else {recall(g);mode='sell';step(g,STEP)}
+  }
+  assert.equal(g.progress.quest,10,JSON.stringify(g.progress));assert.equal(g.progress.zone,3);assert.ok(g.progress.kills>=100);assert.ok(g.progress.sold>=80);assert.ok(g.progress.coins>=0)
+})

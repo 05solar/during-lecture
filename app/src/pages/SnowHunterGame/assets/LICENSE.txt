@@ -1,0 +1,10 @@
+Polar Bear by vinish.dev
+Source: https://vinish.dev/free-3d-models/bears#polar-bear
+Download: https://vinish-models.pages.dev/bears/polar-bear.glb
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Downloaded: 2026-12-04
+Changes: no changes to the GLB file. Runtime scaling, orientation and animation selection.
+Attribution is also available in the game's pause menu.
+
+The hunter, camp, equipment, landscape and cover SVG are original code-created assets for this project.

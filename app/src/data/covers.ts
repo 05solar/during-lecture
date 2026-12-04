@@ -15,8 +15,10 @@ import coverOddColor from '../assets/game-covers/oddcolor.webp'
 import coverStarBunny from '../pages/StarBunnyGame/assets/cover.svg'
 import coverCatSort from '../pages/CatSortGame/assets/cover.webp'
 import coverGateRush from '../pages/GateRushGame/assets/cover.svg'
+import coverSnowHunter from '../pages/SnowHunterGame/assets/cover.svg'
 
 export const GAME_COVERS: Record<string, string> = {
+  snowhunter: coverSnowHunter,
   gaterush: coverGateRush,
   catsort: coverCatSort,
   starbunny: coverStarBunny,

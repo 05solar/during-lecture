@@ -31,6 +31,7 @@ export default function GameGlyph({ name, size = 28 }: GameGlyphProps) {
 }
 
 const GLYPHS: Record<GlyphKey, JSX.Element> = {
+  snow: <><path d="M8 28L21 4M14 9l7-5 7 4-3 8-11-7zM5 5v10m-5-5h10M2 7l6 6M8 7l-6 6" /></>,
   rush: (
     <>
       <path d="M3 25V7h11v18M18 25V7h11v18M6 12h5M8.5 9.5v5M21 10l5 5m0-5-5 5M16 28V17m-3 3 3-3 3 3" />

@@ -54,8 +54,19 @@ export type GlyphKey =
   | 'mask'
   | 'cat'
   | 'rush'
+  | 'snow'
 
 export const GAMES: GameMeta[] = [
+  {
+    id: 'snowhunter',
+    category: 'arcade',
+    difficulty: 'normal',
+    title: '설원 사냥꾼',
+    tagline: '사냥하고, 짊어지고, 더 멀리. 고기를 팔아 장비와 설원 사냥터를 키우세요.',
+    scoreUnit: '탐험 기록',
+    icon: 'snow',
+    status: 'ready',
+  },
   {
     id: 'gaterush',
     category: 'arcade',
