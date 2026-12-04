@@ -47,7 +47,7 @@ export default function SnowHunterGame() {
     try{
       scene=createScene(host.current!);view.current=scene
       scene.renderer.domElement.addEventListener('webglcontextlost',lost)
-      void scene.ready.then(()=>{if(alive){ready=true;setLoaded(true)}}).catch(()=>{if(alive)setError('곰 모델을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.')})
+      void scene.ready.then(()=>{if(alive){ready=true;setLoaded(true)}}).catch(()=>{if(alive)setError('캐릭터 모델을 불러오지 못했습니다. 연결을 확인하고 다시 시도해 주세요.')})
       scene.renderer.setAnimationLoop((now:number)=>{
         const g=game.current!,elapsed=last?Math.min((now-last)/1000,.1):0;last=now
         const shots=g.shotSerial,sales=g.sellSerial,hits=g.hitSerial
@@ -124,7 +124,7 @@ export default function SnowHunterGame() {
             <span className="snow-eyebrow">TAKE A BREATHER</span><h2>잠시 쉬어가기</h2><p>{weaponName(p)} · 사냥 {p.kills}마리 · 판매 {p.sold}개</p>
             {reset?<><p>현재 골드, 장비, 사냥터를 초기화합니다.<br/>아케이드 최고 기록은 유지됩니다.</p><button className="snow-primary" onClick={()=>{game.current=createState(freshProgress(),'playing');persist();resume()}}>처음부터 시작하기</button><button className="snow-secondary" onClick={()=>setReset(false)}>취소</button></>:<><button className="snow-primary" onClick={resume}>계속 사냥하기</button><button className="snow-secondary" onClick={()=>{game.current!.progress.sound=!p.sound;wakeAudio();persist();sync()}}>효과음 {p.sound?'켜짐':'꺼짐'}</button><button className="snow-secondary" onClick={()=>setReset(true)}>새 탐험</button></>}
             <p className="snow-guide">이동: WASD / 방향키 / 드래그<br/>공격·수집: 자동 · 휴식: 캠프<br/>판매: 왼쪽 노란 원 · 강화: 오른쪽 파란 원</p>
-            <small className="snow-credits">Polar Bear by <a href="https://vinish.dev/free-3d-models/bears#polar-bear" target="_blank" rel="noreferrer">vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><br/>게임에서 크기·애니메이션 조정</small>
+            <small className="snow-credits">Hunter & axe: <a href="https://kaylousberg.itch.io/kaykit-adventurers" target="_blank" rel="noreferrer">KayKit / Kay Lousberg</a> · CC0<br/>Polar Bear by <a href="https://vinish.dev/free-3d-models/bears#polar-bear" target="_blank" rel="noreferrer">vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><br/>게임에서 크기·애니메이션 조정, 곰 사망 동작 추가</small>
           </>}
         </div></div>}
         {(!loaded||error)&&<div className={`snow-loading ${error?'snow-loading--error':''}`} role="status">{error?<><p>{error}</p><button onClick={()=>setAttempt(n=>n+1)}>다시 시도</button></>:<><i/>설원을 준비하고 있어요</>}</div>}

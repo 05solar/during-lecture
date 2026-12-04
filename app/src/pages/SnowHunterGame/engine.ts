@@ -3,10 +3,13 @@ export type Upgrade = 'weapon' | 'pack' | 'boots' | 'trade'
 export type Phase = 'ready' | 'playing' | 'paused' | 'shop' | 'rescue'
 export type Progress = { version:1; coins:number; bag:number; levels:Record<Upgrade,number>; zone:number; kills:number; sold:number; earned:number; quest:number; sound:boolean }
 export type Bear = { id:number; tier:number; x:number; z:number; homeX:number; homeZ:number; hp:number; maxHp:number; yaw:number; mode:'idle'|'walk'|'warn'|'dead'; timer:number; hit:number; elite:boolean }
-export type Drop = { id:number; x:number; z:number; count:number }
+export type Drop = { id:number; x:number; z:number; count:number; readyAt:number }
+export type Transfer = { id:number; kind:'pickup'|'sale'|'cash'; x:number; z:number; start:number; slot:number; amount:number }
 export type Trace = { x:number; z:number; tx:number; tz:number; life:number }
 export type Effect = { x:number; z:number; life:number; kind:'snow'|'coin'|'pickup' }
-export type State = { phase:Phase; progress:Progress; time:number; x:number; z:number; yaw:number; hp:number; moving:boolean; attackIn:number; swing:number; target:number; invincible:number; recallIn:number; rescueIn:number; sellIn:number; shopLatch:boolean; bears:Bear[]; drops:Drop[]; traces:Trace[]; effects:Effect[]; nextId:number; notice:string; noticeTime:number; revision:number; shotSerial:number; sellSerial:number; hitSerial:number }
+export type State = { phase:Phase; progress:Progress; time:number; x:number; z:number; yaw:number; hp:number; moving:boolean; attackIn:number; swing:number; attackSerial:number; pendingHit:{target:number;at:number;rifle:boolean}|null; target:number; invincible:number; recallIn:number; rescueIn:number; sellIn:number; shopLatch:boolean; bears:Bear[]; drops:Drop[]; transfers:Transfer[]; traces:Trace[]; effects:Effect[]; nextId:number; notice:string; noticeTime:number; revision:number; shotSerial:number; sellSerial:number; hitSerial:number }
+export const transferDuration = (kind:Transfer['kind']) => kind==='sale'?.4:kind==='cash'?.65:.7
+export const attackDuration = (rifle:boolean) => rifle?.32:.6
 export const SAVE_KEY = 'minigame-arcade:snowhunter:v1'
 export const STEP = 1/60
 export const SELL = {x:-6,z:8}, SHOP = {x:6,z:8}, CAMP = {x:0,z:7}
@@ -64,7 +67,7 @@ function spawnZone(g:State,tier:number) {
     g.bears.push({id:g.nextId++,tier,x,z:z-tier*22,homeX:x,homeZ:z-tier*22,hp:maxHp,maxHp,yaw:Math.PI,mode:'idle',timer:i*.6,hit:0,elite})})
 }
 export function createState(progress=freshProgress(),phase:Phase='ready'):State {
-  const g:State={phase,progress:structuredClone(progress),time:0,...CAMP,yaw:Math.PI,hp:100,moving:false,attackIn:0,swing:0,target:-1,invincible:0,recallIn:0,rescueIn:0,sellIn:0,shopLatch:false,bears:[],drops:[],traces:[],effects:[],nextId:1,notice:'',noticeTime:0,revision:0,shotSerial:0,sellSerial:0,hitSerial:0}
+  const g:State={phase,progress:structuredClone(progress),time:0,...CAMP,yaw:Math.PI,hp:100,moving:false,attackIn:0,swing:0,attackSerial:0,pendingHit:null,target:-1,invincible:0,recallIn:0,rescueIn:0,sellIn:0,shopLatch:false,bears:[],drops:[],transfers:[],traces:[],effects:[],nextId:1,notice:'',noticeTime:0,revision:0,shotSerial:0,sellSerial:0,hitSerial:0}
   for(let tier=0;tier<=progress.zone;tier++)spawnZone(g,tier)
   return g
 }
@@ -82,13 +85,14 @@ export function unlockZone(g:State):boolean {
   g.progress.coins-=next.price;g.progress.zone++;spawnZone(g,g.progress.zone);g.revision++;checkQuests(g);return true
 }
 export function openShop(g:State){if(g.phase==='playing'&&nearShop(g)){g.phase='shop';g.moving=false;g.shopLatch=true;return true}return false}
-export function recall(g:State){if(g.phase!=='playing'||g.recallIn>0)return false;g.x=CAMP.x;g.z=CAMP.z;g.recallIn=8;g.target=-1;g.moving=false;return true}
-function kill(g:State,b:Bear){b.hp=0;b.mode='dead';b.timer=14;g.progress.kills++;g.revision++;const count=8+b.tier*6+(b.elite?16:0),pile=g.drops.find(d=>distance(d,b)<4);if(pile)pile.count+=count;else g.drops.push({id:g.nextId++,x:b.x,z:b.z,count});g.effects.push({x:b.x,z:b.z,life:.6,kind:'snow'});checkQuests(g)}
+export function recall(g:State){if(g.phase!=='playing'||g.recallIn>0)return false;g.x=CAMP.x;g.z=CAMP.z;g.recallIn=8;g.target=-1;g.moving=false;g.pendingHit=null;g.swing=0;g.transfers=[];return true}
+function kill(g:State,b:Bear){b.hp=0;b.mode='dead';b.timer=14;g.progress.kills++;g.revision++;const count=8+b.tier*6+(b.elite?16:0);g.drops.push({id:g.nextId++,x:b.x,z:b.z,count,readyAt:g.time+.7});g.effects.push({x:b.x,z:b.z,life:.6,kind:'snow'});checkQuests(g)}
 export function step(g:State,dt:number,mx=0,mz=0):void {
   if(!['playing','rescue'].includes(g.phase)||!Number.isFinite(dt)||dt<=0)return
   dt=Math.min(dt,.05);g.time+=dt;g.noticeTime=Math.max(0,g.noticeTime-dt);g.recallIn=Math.max(0,g.recallIn-dt)
   g.swing=Math.max(0,g.swing-dt);g.invincible=Math.max(0,g.invincible-dt)
   g.traces=g.traces.filter(t=>(t.life-=dt)>0);g.effects=g.effects.filter(e=>(e.life-=dt)>0)
+  g.transfers=g.transfers.filter(t=>g.time<t.start+transferDuration(t.kind))
   if(g.phase==='rescue'){g.rescueIn-=dt;if(g.rescueIn<=0){g.x=0;g.z=7;g.hp=100;g.invincible=2;g.phase='playing';g.shopLatch=false}return}
   mx=Number.isFinite(mx)?mx:0;mz=Number.isFinite(mz)?mz:0
   const length=Math.hypot(mx,mz),factor=length>1?1/length:1
@@ -100,14 +104,18 @@ export function step(g:State,dt:number,mx=0,mz=0):void {
   if(!nearShop(g))g.shopLatch=false
   if(nearShop(g)&&!g.shopLatch){openShop(g);return}
   g.sellIn-=dt
-  if(distance(g,SELL)<3&&g.progress.bag>0&&g.sellIn<=0){const value=meatPrice(g.progress);g.progress.bag--;g.progress.coins+=value;g.progress.earned+=value;g.progress.sold++;g.sellIn=.085;g.sellSerial++;g.revision++;g.effects.push({x:SELL.x,z:SELL.z,life:.6,kind:'coin'});checkQuests(g)}
+  if(distance(g,SELL)<3&&g.progress.bag>0&&g.sellIn<=0){const value=meatPrice(g.progress);g.progress.bag--;g.progress.coins+=value;g.progress.earned+=value;g.progress.sold++;g.sellIn=.085;g.sellSerial++;g.revision++;
+    g.transfers.push({id:g.nextId++,kind:'sale',x:g.x,z:g.z,start:g.time,slot:g.progress.bag,amount:1},{id:g.nextId++,kind:'cash',x:SELL.x,z:SELL.z,start:g.time+.4,slot:0,amount:value});checkQuests(g)}
   g.attackIn-=dt
   const rifle=g.progress.levels.weapon>=3,range=rifle?7:2.9
   const target=g.bears.filter(b=>b.hp>0&&distance(g,b)<range).sort((a,b)=>distance(g,a)-distance(g,b))[0]
   g.target=target?.id??-1
-  if(target&&g.attackIn<=0){g.attackIn=Math.max(.32,.72-g.progress.levels.weapon*.04);g.swing=.28;g.shotSerial++;g.yaw=Math.atan2(target.x-g.x,target.z-g.z);target.hp-=damage(g.progress);target.hit=.18
-    if(rifle)g.traces.push({x:g.x,z:g.z,tx:target.x,tz:target.z,life:.14})
-    g.effects.push({x:target.x,z:target.z,life:.25,kind:'snow'});if(target.hp<=0)kill(g,target)
+  if(target&&g.attackIn<=0&&!g.pendingHit){g.attackIn=Math.max(.32,.72-g.progress.levels.weapon*.04);g.swing=attackDuration(rifle);g.attackSerial++;g.pendingHit={target:target.id,at:g.time+(rifle?.1:.24),rifle};g.yaw=Math.atan2(target.x-g.x,target.z-g.z)}
+  if(g.pendingHit&&g.time>=g.pendingHit.at){const hit=g.bears.find(b=>b.id===g.pendingHit!.target&&b.hp>0),firing=g.pendingHit.rifle;g.pendingHit=null
+    if(hit&&distance(g,hit)<(firing?7.5:3.4)){g.shotSerial++;g.yaw=Math.atan2(hit.x-g.x,hit.z-g.z);hit.hp-=damage(g.progress);hit.hit=.18
+      if(firing)g.traces.push({x:g.x,z:g.z,tx:hit.x,tz:hit.z,life:.14})
+      g.effects.push({x:hit.x,z:hit.z,life:.25,kind:'snow'});if(hit.hp<=0)kill(g,hit)
+    }
   }
   for(const b of g.bears){b.hit=Math.max(0,b.hit-dt);b.timer-=dt
     if(b.mode==='dead'){if(b.timer<=0&&distance(g,b)>6){b.x=b.homeX;b.z=b.homeZ;b.hp=b.maxHp;b.mode='idle';b.timer=1}continue}
@@ -119,8 +127,13 @@ export function step(g:State,dt:number,mx=0,mz=0):void {
     const dx=tx-b.x,dz=tz-b.z,l=Math.hypot(dx,dz)
     if(l>.3&&(!chase||d>1.6)){const v=(chase?1.6+b.tier*.24:.55)*dt;b.x+=dx/l*v;b.z=Math.min(-1.7,b.z+dz/l*v);b.yaw=Math.atan2(dx,dz);b.mode='walk'}else b.mode='idle'
   }
-  if(g.hp<=0){g.hp=0;g.phase='rescue';g.rescueIn=1.8;g.moving=false;const lost=Math.ceil(g.progress.bag*.25);g.progress.bag-=lost;g.revision++;tell(g,`캠프 구조 · 고기 −${lost}`);return}
-  for(const drop of g.drops)if(distance(g,drop)<2.7&&g.progress.bag<capacity(g.progress)){const amount=Math.min(drop.count,capacity(g.progress)-g.progress.bag);g.progress.bag+=amount;drop.count-=amount;g.revision++;g.effects.push({x:drop.x,z:drop.z,life:.45,kind:'pickup'})}
+  if(g.hp<=0){g.hp=0;g.phase='rescue';g.rescueIn=1.8;g.moving=false;g.pendingHit=null;g.swing=0;g.transfers=[];const lost=Math.ceil(g.progress.bag*.25);g.progress.bag-=lost;g.revision++;tell(g,`캠프 구조 · 고기 −${lost}`);return}
+  for(let i=0;i<g.drops.length;i++){const drop=g.drops[i];if(drop.readyAt>g.time||drop.count<=0)continue
+    for(let j=i+1;j<g.drops.length;j++){const other=g.drops[j];if(other.readyAt<=g.time&&other.count>0&&distance(drop,other)<4){drop.count+=other.count;other.count=0}}
+    if(distance(g,drop)<2.7&&g.progress.bag<capacity(g.progress)){const amount=Math.min(drop.count,capacity(g.progress)-g.progress.bag),first=g.progress.bag;g.progress.bag+=amount;drop.count-=amount;g.revision++
+      for(let n=0;n<amount;n++)g.transfers.push({id:g.nextId++,kind:'pickup',x:drop.x,z:drop.z,start:g.time+n*.035,slot:first+n,amount:1})
+    }
+  }
   g.drops=g.drops.filter(d=>d.count>0)
   // No expiry: full backpacks can return for the remaining meat after selling.
 }

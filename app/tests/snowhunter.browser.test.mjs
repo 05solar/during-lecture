@@ -52,3 +52,44 @@ test('asset failure is recoverable and unavailable storage does not stop a hunt'
   await page.unroute('**/*.glb');await page.getByRole('button',{name:'다시 시도'}).click();await ready();await page.clock.runFor(150);await start()
   await page.evaluate(()=>{Storage.prototype.setItem=()=>{throw new Error('storage disabled')};Storage.prototype.getItem=()=>{throw new Error('storage disabled')}});await move('a',750);await move('w',2200);await page.clock.runFor(4500);assert.ok(Number(await stat('kills'))>=1)
 })
+
+test('animation frames show authored attacks, a falling bear, arcing meat, cash flights and a moving spendable stack',async()=>{
+  await page.goto(base)
+  await page.evaluate(async()=>{
+    const [{createScene},engine]=await Promise.all([import('/src/pages/SnowHunterGame/scene.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    document.getElementById('root').hidden=true
+    const host=document.createElement('div');host.style.cssText='width:1280px;height:800px;position:relative;margin:auto';document.body.appendChild(host)
+    const view=createScene(host);await view.ready;const g=engine.createState(engine.freshProgress(),'playing');g.x=-6;g.z=-5;g.bears=g.bears.slice(0,1);g.bears[0].hp=1
+    window.animationFixture={view,g,engine,advance(seconds,x=0,z=0){let frame=0;for(let t=0;t<seconds;t+=engine.STEP){engine.step(g,engine.STEP,x,z);if(frame++%3===0)view.render(g)}view.render(g)}}
+    view.render(g)
+  })
+  const canvas=page.locator('canvas'),read=key=>canvas.getAttribute(`data-${key}`)
+  await page.evaluate(()=>animationFixture.advance(.05));assert.equal(await read('hunter-clip'),'1H_Melee_Attack_Chop')
+  await page.evaluate(()=>animationFixture.advance(.13));await shot('animation-axe-windup')
+  await page.evaluate(()=>animationFixture.advance(.4));assert.equal(await read('dying-bears'),'1');await shot('animation-bear-fall')
+  await page.evaluate(()=>animationFixture.advance(.8));assert.ok(Number(await read('flying-meat'))>0);await shot('animation-meat-flight')
+  await page.evaluate(()=>animationFixture.advance(1.5));assert.equal(await read('flying-meat'),'0');assert.equal(await read('cargo'),'8');assert.equal(await read('dying-bears'),'0')
+  await page.evaluate(()=>{const f=animationFixture;Object.assign(f.g,f.engine.SELL);f.advance(.55)})
+  assert.ok(Number(await read('flying-cash'))>0);assert.ok(Number(await read('flying-meat'))>0);await shot('animation-sale')
+  await page.evaluate(()=>animationFixture.advance(2));assert.equal(await read('cargo'),'0');assert.equal(await read('cash-bundles'),'11');assert.equal(await read('flying-cash'),'0')
+  const before=Number(await read('cash-x'));await page.evaluate(()=>animationFixture.advance(.8,1,0));assert.ok(Number(await read('cash-x'))>before+1);await shot('animation-cash-carried')
+  await page.evaluate(()=>{const f=animationFixture;Object.assign(f.g,f.engine.SHOP);f.g.phase='shop';f.engine.buyUpgrade(f.g,'weapon');f.view.render(f.g)})
+  assert.equal(await read('cash-bundles'),'5')
+  await page.evaluate(()=>{const f=animationFixture;f.g=f.engine.createState(f.engine.restoreProgress(JSON.stringify(f.g.progress)));f.view.render(f.g)})
+  assert.equal(await read('cash-bundles'),'5');await page.evaluate(()=>animationFixture.view.dispose())
+})
+
+test('the imported skeleton moves its limbs and the rifle points toward the aimed target',async()=>{
+  await page.goto(base)
+  const result=await page.evaluate(async()=>{
+    const [THREE,{GLTFLoader},{createHunter},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/src/pages/SnowHunterGame/hunter.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    const loader=new GLTFLoader(),[person,axe]=await Promise.all([loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter.glb'),loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter-axe.glb')])
+    const actor=createHunter(person,axe),g=engine.createState(engine.freshProgress(),'playing');g.yaw=0
+    const hand=()=>{let hand;actor.root.traverse(o=>{if(o.name.replace(/[_.]/g,'')==='handslotr')hand=o});return hand.getWorldPosition(new THREE.Vector3()).toArray()}
+    g.moving=true;actor.update(g,.1,false);const first=hand();actor.update(g,.3,false);const second=hand()
+    g.moving=false;g.progress.levels.weapon=3;g.target=1;actor.update(g,.2,false);actor.update(g,.3,false)
+    const rifle=actor.root.getObjectByName('hunter-rifle'),q=rifle.getWorldQuaternion(new THREE.Quaternion()),barrel=new THREE.Vector3(1,0,0).applyQuaternion(q).toArray()
+    actor.update(g,.2,true);const still=hand();actor.update(g,.4,true);const stillAgain=hand();actor.dispose();return {first,second,barrel,still,stillAgain}
+  })
+  assert.notDeepEqual(result.first,result.second);assert.ok(result.barrel[2]>.7,JSON.stringify(result.barrel));assert.deepEqual(result.still,result.stillAgain)
+})

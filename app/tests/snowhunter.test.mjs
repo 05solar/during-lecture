@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
 const source=buildSync({entryPoints:['src/pages/SnowHunterGame/engine.ts'],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text
-const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,upgradeCost,unlockZone,recall,SELL,SHOP,ZONES,UPGRADES,openShop}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,upgradeCost,unlockZone,recall,SELL,SHOP,ZONES,UPGRADES,openShop,transferDuration}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const run=(g,seconds,x=0,z=0)=>{for(let t=0;t<seconds;t+=STEP)step(g,STEP,x,z)}
 const live=()=>createState(freshProgress(),'playing')
 
@@ -18,7 +18,7 @@ test('first hunt yields meat and quest gold; trading earns coins and permits a r
 test('full bags retain uncollected meat, nearby drops merge, and selling frees capacity',()=>{
   const g=live();g.progress.levels.weapon=8;g.progress.bag=capacity(g.progress);g.x=-4;g.z=-5;run(g,3)
   assert.equal(g.progress.bag,capacity(g.progress));assert.ok(g.drops.length>0)
-  const pile=g.drops[0],b=g.bears.find(b=>b.mode==='dead');b.mode='idle';b.hp=1;b.x=pile.x;b.z=pile.z;g.attackIn=0;step(g,STEP)
+  const pile=g.drops[0],b=g.bears.find(b=>b.mode==='dead');b.mode='idle';b.hp=1;b.x=pile.x;b.z=pile.z;g.attackIn=0;run(g,1.1)
   assert.equal(g.drops.length,1);assert.ok(pile.count>=16)
   g.progress.bag=0;g.x=pile.x;g.z=pile.z;step(g,STEP);assert.equal(g.progress.bag,capacity(g.progress));assert.ok(g.drops[0].count>0)
 })
@@ -54,7 +54,7 @@ test('failed hunts rescue the player, lose only a quarter of carried meat, and c
   g.hp=70;run(g,2);assert.equal(g.hp,100)
 })
 test('rifles fire visible traces and bears respawn only after the hunter leaves',()=>{
-  const g=live();g.progress.levels.weapon=3;g.x=-4;g.z=-3;step(g,STEP);assert.equal(g.traces.length,1)
+  const g=live();g.progress.levels.weapon=3;g.x=-4;g.z=-3;run(g,.15);assert.equal(g.traces.length,1)
   run(g,3);const b=g.bears.find(b=>b.mode==='dead');assert.ok(b);g.x=b.x;g.z=b.z;run(g,16);assert.equal(b.mode,'dead')
   recall(g);run(g,1);assert.notEqual(b.mode,'dead');assert.equal(b.hp,b.maxHp)
 })
@@ -90,4 +90,22 @@ test('a fresh expedition can fund all four regions and complete all ten objectiv
     if(drop)walk(drop);else if(bear)walk(bear);else {recall(g);mode='sell';step(g,STEP)}
   }
   assert.equal(g.progress.quest,10,JSON.stringify(g.progress));assert.equal(g.progress.zone,3);assert.ok(g.progress.kills>=100);assert.ok(g.progress.sold>=80);assert.ok(g.progress.coins>=0)
+})
+
+test('melee damage waits for impact; death precedes collectible meat and pickup transfers reserve exactly once',()=>{
+  const g=live();g.x=-4;g.z=-5;g.bears=g.bears.slice(0,1);const b=g.bears[0];b.hp=1
+  step(g,STEP);assert.equal(b.hp,1);assert.ok(g.pendingHit);assert.equal(g.attackSerial,1)
+  run(g,.3);assert.equal(b.mode,'dead');assert.equal(g.progress.bag,0);assert.ok(g.drops[0].readyAt>g.time)
+  run(g,.75);assert.equal(g.progress.bag,8);assert.equal(g.transfers.filter(t=>t.kind==='pickup').length,8)
+  assert.equal(new Set(g.transfers.map(t=>t.id)).size,8);assert.deepEqual(g.transfers.map(t=>t.slot),[0,1,2,3,4,5,6,7])
+  const events=structuredClone(g.transfers),time=g.time;g.phase='paused';run(g,5);assert.deepEqual(g.transfers,events);assert.equal(g.time,time)
+  g.phase='playing';run(g,2);assert.equal(g.progress.bag,8);assert.equal(g.transfers.length,0)
+})
+test('sale sends meat out before cash arrives without deferring or duplicating earned money',()=>{
+  const g=live();g.progress.bag=1;g.progress.quest=10;g.bears=[];Object.assign(g,SELL);step(g,STEP)
+  assert.equal(g.progress.bag,0);assert.equal(g.progress.coins,4);assert.equal(g.progress.sold,1)
+  const sale=g.transfers.find(t=>t.kind==='sale'),cash=g.transfers.find(t=>t.kind==='cash');assert.ok(sale&&cash)
+  assert.equal(cash.start,sale.start+transferDuration('sale'));assert.equal(cash.amount,4)
+  run(g,2);assert.equal(g.transfers.length,0);assert.equal(g.progress.coins,4)
+  const restored=createState(restoreProgress(JSON.stringify(g.progress)));assert.equal(restored.progress.coins,4);assert.equal(restored.transfers.length,0)
 })
