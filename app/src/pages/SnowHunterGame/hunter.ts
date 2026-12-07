@@ -24,7 +24,8 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
   const hips=bone('hips')!,spine=bone('spine')!,rigRoot=bone('root')!,restHips=hips.quaternion.clone(),restRoot=rigRoot.quaternion.clone()
   const mixer=new THREE.AnimationMixer(model),layers=new Map<string,{lower:THREE.AnimationAction;upper:THREE.AnimationAction;duration:number;hips?:THREE.QuaternionLinearInterpolant;root?:THREE.QuaternionLinearInterpolant}>()
   const upperTrack=(track:THREE.KeyframeTrack)=>/^(spine|chest|head|upperarm|lowerarm|wrist|hand|elbow)/i.test(track.name)
-  for(const clip of asset.animations){
+  const readyClip=asset.animations.find(c=>c.name==='1H_Melee_Attack_Chop')!.clone();readyClip.name='Melee_Ready'
+  for(const clip of [...asset.animations,readyClip]){
     const lower=mixer.clipAction(new THREE.AnimationClip(`${clip.name}:legs`,clip.duration,clip.tracks.filter(t=>!upperTrack(t))))
     const upper=mixer.clipAction(new THREE.AnimationClip(`${clip.name}:upper`,clip.duration,clip.tracks.filter(upperTrack)))
     for(const action of [lower,upper])action.setEffectiveWeight(0).play()
@@ -35,7 +36,7 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
   const backRun=mixer.clipAction(new THREE.AnimationClip('Running_Backwards:legs',run.duration,run.tracks.filter(t=>!upperTrack(t)))).setEffectiveWeight(0).play()
   const diagnostics={gaitPhase:0,moveWeight:0,attackWeight:0,speed:0,facing:0,lowerWeight:1,upperWeight:1}
   const locomotion={forward:1,back:0,left:0,right:0}
-  let previous:State|null=null,px=0,pz=0,gaitPhase=0,poseTime=0,moveWeight=0,runWeight=0,aimWeight=0,measuredSpeed=0,facing=0,heldAim=0,lastAttack=-1
+  let previous:State|null=null,px=0,pz=0,gaitPhase=0,poseTime=0,moveWeight=0,runWeight=0,aimWeight=0,combatWeight=0,measuredSpeed=0,facing=0,heldAim=0,lastAttack=-1,attackTarget=-1
   const approach=(a:number,b:number,rate:number,dt:number)=>a+(b-a)*(1-Math.exp(-rate*dt))
   const angle=(a:number,b:number)=>Math.atan2(Math.sin(b-a),Math.cos(b-a))
   const sample=(name:string,time:number,lowerWeight:number,upperWeight:number)=>{
@@ -46,13 +47,17 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
   const expectedParent=new THREE.Quaternion(),sourceParent=new THREE.Quaternion(),sourceHip=new THREE.Quaternion(),compensation=new THREE.Quaternion(),uncompensatedSpine=spine.quaternion.clone()
   function update(g:State,dt:number,reduced:boolean){
     const reset=previous!==g||Math.hypot(g.x-px,g.z-pz)>4
-    if(reset){previous=g;px=g.x;pz=g.z;facing=g.yaw;heldAim=facing;gaitPhase=0;poseTime=0;moveWeight=0;measuredSpeed=0;runWeight=0;aimWeight=g.progress.levels.weapon>=3?1:0;lastAttack=-1;Object.assign(locomotion,{forward:1,back:0,left:0,right:0})}
+    if(reset){previous=g;px=g.x;pz=g.z;facing=g.yaw;heldAim=facing;gaitPhase=0;poseTime=0;moveWeight=0;measuredSpeed=0;runWeight=0;aimWeight=g.progress.levels.weapon>=3?1:0;combatWeight=0;lastAttack=-1;attackTarget=-1;Object.assign(locomotion,{forward:1,back:0,left:0,right:0})}
     const dx=g.x-px,dz=g.z-pz,travel=Math.hypot(dx,dz),velocity=dt>0?Math.min(12,travel/dt):0
     px=g.x;pz=g.z;poseTime+=dt
     measuredSpeed=approach(measuredSpeed,velocity,18,dt)
     moveWeight=approach(moveWeight,smooth((velocity-.08)/1.1),18,dt)
     runWeight=approach(runWeight,smooth((measuredSpeed-2.2)/2),12,dt)
-    const ranged=g.progress.levels.weapon>=3,attacking=g.swing>0,target=g.bears.find(b=>b.id===(g.pendingHit?.target??g.target)&&b.hp>0)
+    const ranged=g.progress.levels.weapon>=3,attacking=g.swing>0
+    if(attacking&&lastAttack!==g.attackSerial)attackTarget=g.pendingHit?.target??g.target
+    // Finish the current swing toward its own target, even after a kill or when
+    // another bear becomes closer. Retarget only after recovery or a new swing.
+    const target=g.bears.find(b=>b.id===(attacking?attackTarget:g.target)&&b.hp>0)
     if(target)heldAim=Math.atan2(target.x-g.x,target.z-g.z)
     else if(attacking&&lastAttack!==g.attackSerial)heldAim=g.yaw
     const desired=target||attacking?heldAim:travel>.001?Math.atan2(dx,dz):facing
@@ -66,19 +71,23 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
     const stride=(1-runWeight)*1.45+runWeight*(3.2-.4*(locomotion.left+locomotion.right))
     if(!reduced)gaitPhase=(gaitPhase+travel/stride)%1
     aimWeight=reduced?(ranged?1:0):approach(aimWeight,ranged?1:0,14,dt)
+    combatWeight=reduced?(attacking||target?1:0):approach(combatWeight,attacking||target?1:0,10,dt)
     const duration=attackDuration(ranged),elapsed=duration-g.swing
     const attackWeight=attacking?(reduced?1:smooth(elapsed/(ranged?.045:.09))*smooth(g.swing/(ranged?.09:.16))):0
     const plantedAttack=attackWeight*(1-moveWeight)*(ranged?0:.65)
-    const upperBase=(1-attackWeight)*(1-aimWeight),lowerBase=1-plantedAttack
+    const upperBase=(1-attackWeight)*(1-aimWeight)*(1-combatWeight),lowerBase=1-plantedAttack
     for(const layer of layers.values()){layer.lower.setEffectiveWeight(0);layer.upper.setEffectiveWeight(0)}backRun.setEffectiveWeight(0)
     const phase=reduced?0:gaitPhase,walk=layers.get('Walking_A')!,running=layers.get('Running_A')!
     sample('Idle',reduced?0:poseTime%layers.get('Idle')!.duration,(1-moveWeight)*lowerBase,(1-moveWeight)*upperBase)
     sample('Walking_A',phase*walk.duration,moveWeight*locomotion.forward*(1-runWeight)*lowerBase,moveWeight*(1-runWeight)*upperBase)
     sample('Running_A',phase*running.duration,moveWeight*locomotion.forward*runWeight*lowerBase,moveWeight*runWeight*upperBase)
-    sample('Walking_Backwards',phase*walk.duration,moveWeight*locomotion.back*(1-runWeight)*lowerBase,0)
-    backRun.time=(1-phase)*run.duration-.00001;backRun.setEffectiveWeight(moveWeight*locomotion.back*runWeight*lowerBase)
+    // Align the support foot, measured from the posed rig, before blending
+    // directions: half a walking cycle and a small reversed-run phase offset.
+    sample('Walking_Backwards',((phase+.5)%1)*layers.get('Walking_Backwards')!.duration,moveWeight*locomotion.back*(1-runWeight)*lowerBase,0)
+    backRun.time=((1.04-phase)%1)*run.duration;backRun.setEffectiveWeight(moveWeight*locomotion.back*runWeight*lowerBase)
     for(const [key,name] of [['left','Running_Strafe_Left'],['right','Running_Strafe_Right']] as const)sample(name,phase*layers.get(name)!.duration,moveWeight*locomotion[key]*lowerBase,0)
     sample('2H_Ranged_Aiming',layers.get('2H_Ranged_Aiming')!.duration*.55,0,(1-attackWeight)*aimWeight)
+    sample('Melee_Ready',0,0,(1-attackWeight)*(1-aimWeight)*combatWeight)
     if(attacking){
       const name=ranged?'2H_Ranged_Shoot':'1H_Melee_Attack_Chop',clip=layers.get(name)!,impact=attackImpact(ranged)
       // Melee contact is at 60% of the source clip. Trim the gun's repeated

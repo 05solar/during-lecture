@@ -6,6 +6,35 @@ const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,u
 const run=(g,seconds,x=0,z=0)=>{for(let t=0;t<seconds;t+=STEP)step(g,STEP,x,z)}
 const live=()=>createState(freshProgress(),'playing')
 
+const presentationSource=buildSync({entryPoints:['src/pages/SnowHunterGame/presentation.ts'],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text
+const {createPresentation}=await import(`data:text/javascript;base64,${Buffer.from(presentationSource).toString('base64')}`)
+test('presentation advances on every display frame at 60/90/120/144 Hz and irregular cadence',()=>{
+  for(const intervals of [[1/60],[1/90],[1/120],[1/144],[.007,.019,.011,.024,.008]]){
+    const g=live(),view=createPresentation();g.bears=[];let acc=0,elapsed=0,previous
+    view.sample(g,0)
+    for(let i=0;i<120;i++){
+      const dt=intervals[i%intervals.length];acc+=dt;elapsed+=dt
+      while(acc>=STEP){view.beforeStep(g);step(g,STEP,0,-1);acc-=STEP}
+      const shown=view.sample(g,acc/STEP),z=shown.z
+      if(previous!==undefined&&i>3)assert.ok(Math.abs((previous-z)-5.3*dt)<1e-9,'display must never hold then jump at a physics boundary')
+      if(i>3)assert.ok(Math.abs(shown.time-(elapsed-STEP))<1e-9)
+      previous=z
+    }
+  }
+})
+test('presentation preserves visible pause pose, interpolates attacks and snaps teleports without changing gameplay',()=>{
+  const g=live(),view=createPresentation();view.sample(g,0);g.bears=[];g.swing=.5;g.attackSerial=1
+  view.beforeStep(g);step(g,STEP,0,-1)
+  const shown=view.sample(g,.25),before={x:shown.x,z:shown.z,time:shown.time,swing:shown.swing},actual={z:g.z,time:g.time,swing:g.swing}
+  assert.ok(shown.z>g.z);assert.ok(shown.swing>g.swing)
+  g.phase='paused';view.beforeStep(g);step(g,STEP,1,0);const paused=view.sample(g,.9)
+  for(const key of Object.keys(before))assert.equal(paused[key],before[key])
+  assert.deepEqual({z:g.z,time:g.time,swing:g.swing},actual)
+  g.phase='playing';view.beforeStep(g);g.x=12;g.z=-20;g.time+=STEP
+  assert.equal(view.sample(g,.3).x,12);assert.equal(view.sample(g,.3).z,-20)
+  const replacement=createState();assert.notEqual(view.sample(replacement,0),shown)
+})
+
 test('first hunt yields meat and quest gold; trading earns coins and permits a real upgrade',()=>{
   const g=live();g.x=-4;g.z=-5;run(g,5)
   assert.ok(g.progress.kills>=1);assert.ok(g.progress.bag>0);assert.equal(g.progress.quest,1)

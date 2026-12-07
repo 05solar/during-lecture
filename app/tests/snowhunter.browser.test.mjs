@@ -116,3 +116,52 @@ test('locomotion continues under attacks, conserves pose weights and turns witho
   for(let i=1;i<result.phases.length;i++)assert.ok((result.phases[i]-result.phases[i-1]+1)%1<.04,'continuous gait phase')
   assert.ok(result.maxTurn<=9/60+.0001);assert.deepEqual(result.paused,result.pausedAgain);assert.equal(result.phase,result.phaseAgain);assert.ok(result.stopped<.001)
 })
+
+test('forward and backward locomotion share the planted foot through direction blends',async()=>{
+  await page.goto(base)
+  const result=await page.evaluate(async()=>{
+    const [THREE,{GLTFLoader},{clone},{createHunter},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/node_modules/three/examples/jsm/utils/SkeletonUtils.js'),import('/src/pages/SnowHunterGame/hunter.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    const loader=new GLTFLoader(),[person,axe]=await Promise.all([loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter.glb'),loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter-axe.glb')])
+    const tracks=[]
+    for(const velocity of [1.5,5.3]){
+      const rows=[]
+      for(const direction of [1,-1]){
+        const actor=createHunter({...person,scene:clone(person.scene)},{...axe,scene:clone(axe.scene)}),g=engine.createState();g.yaw=0;g.phase='playing';g.target=g.bears[0].id
+        let left,right;actor.root.traverse(o=>{if(o.name==='footl')left=o;if(o.name==='footr')right=o});actor.update(g,0,false);const heights=[]
+        for(let i=0;i<360;i++){g.z+=direction*velocity/120;g.bears[0].x=g.x;g.bears[0].z=g.z+2;actor.update(g,1/120,false);if(i>120)heights.push(left.getWorldPosition(new THREE.Vector3()).y-right.getWorldPosition(new THREE.Vector3()).y)}
+        rows.push(heights);actor.dispose()
+      }
+      tracks.push(rows)
+    }
+    return tracks
+  })
+  for(const [forward,back] of result){
+    const avg=a=>a.reduce((s,n)=>s+n,0)/a.length,mf=avg(forward),mb=avg(back)
+    const f=forward.map(n=>n-mf),b=back.map(n=>n-mb),dot=(a,b)=>a.reduce((s,n,i)=>s+n*b[i],0)
+    const correlation=dot(f,b)/Math.sqrt(dot(f,f)*dot(b,b))
+    assert.ok(correlation>.8,`opposite direction clips must plant the same foot, correlation ${correlation}`)
+  }
+})
+
+test('actual rig keeps moving between physics ticks and finishes a swing toward its original target',async()=>{
+  await page.goto(base)
+  const result=await page.evaluate(async()=>{
+    const [THREE,{GLTFLoader},{createHunter},{createPresentation},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/src/pages/SnowHunterGame/hunter.ts'),import('/src/pages/SnowHunterGame/presentation.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    const loader=new GLTFLoader(),[person,axe]=await Promise.all([loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter.glb'),loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter-axe.glb')])
+    const actor=createHunter(person,axe),g=engine.createState(),view=createPresentation();g.phase='playing';g.bears=[];g.yaw=0
+    actor.update(view.sample(g,0),0,false);let acc=0,lastTime=0,lastZ=g.z,lastHand,stalls=0,poseStalls=0,maxGap=0
+    let hand;actor.root.traverse(o=>{if(o.name==='handslotr')hand=o})
+    for(let i=0;i<432;i++){
+      acc+=1/144
+      while(acc>=engine.STEP){view.beforeStep(g);g.time+=engine.STEP;g.z+=5.3*engine.STEP;g.moving=true;g.swing=Math.max(0,g.swing-engine.STEP);if(g.time>.6&&g.attackSerial===0){g.attackSerial++;g.swing=engine.attackDuration(false)}acc-=engine.STEP}
+      const shown=view.sample(g,acc/engine.STEP);actor.update(shown,shown.time-lastTime,false);lastTime=shown.time
+      const position=hand.getWorldPosition(new THREE.Vector3()).sub(actor.root.position)
+      if(i>20){if(Math.abs(actor.root.position.z-lastZ)<1e-8)stalls++;if(lastHand.distanceTo(position)<1e-8)poseStalls++;maxGap=Math.max(maxGap,actor.root.position.z-lastZ)}
+      lastZ=actor.root.position.z;lastHand=position
+    }
+    const target={...engine.createState().bears[0],id:10,x:g.x,z:g.z+2},other={...target,id:11,z:g.z-2};g.bears=[target,other];g.target=10;g.attackSerial++;g.swing=.68;actor.update(g,1/60,false)
+    const first=actor.root.rotation.y;g.target=11;g.bears[0].hp=0;for(let i=0;i<20;i++){g.swing-=1/60;actor.update(g,1/60,false)}
+    const turn=Math.abs(actor.root.rotation.y-first);actor.dispose();return {stalls,poseStalls,maxGap,turn}
+  })
+  assert.equal(result.stalls,0);assert.equal(result.poseStalls,0);assert.ok(result.maxGap<.037);assert.ok(result.turn<.001,'a kill must not redirect the unfinished swing')
+})

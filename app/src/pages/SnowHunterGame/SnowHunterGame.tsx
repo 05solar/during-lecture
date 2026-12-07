@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import GamePage from '../../components/GamePage/GamePage'
 import { submitScore } from '../../lib/scoreStore'
 import { createScene } from './scene'
+import { createPresentation } from './presentation'
 import { STEP, QUESTS, ZONES, UPGRADES, buyUpgrade, capacity, createState, damage, freshProgress, loadProgress, meatPrice, nearShop, openShop, recall, saveProgress, speed, step, unlockZone, upgradeCost, weaponName, zoneAt, type State, type Upgrade } from './engine'
 import './SnowHunterGame.css'
 
@@ -41,6 +42,7 @@ export default function SnowHunterGame() {
   const pause=useCallback(()=>{if(game.current!.phase==='playing'){game.current!.phase='paused';clear();persist();sync()}},[clear,persist,sync])
 
   useEffect(()=>{
+    const presentation=createPresentation()
     let alive=true,scene:ReturnType<typeof createScene>|undefined,ready=false,last=0,acc=0,lastUi=0,lastSave=0,savedRevision=-1,previousPhase=game.current!.phase
     setLoaded(false);setError('')
     const lost=(event:Event)=>{event.preventDefault();ready=false;clear();setLoaded(false);setError('3D 화면 연결이 끊겼습니다. 다시 시도하면 진행 기록을 이어갑니다.')}
@@ -56,12 +58,12 @@ export default function SnowHunterGame() {
           while(acc>=STEP){
             const i=input.current,k=i.keys;let dx=i.dx+(k.has('d')||k.has('arrowright')?1:0)-(k.has('a')||k.has('arrowleft')?1:0),dz=i.dz+(k.has('s')||k.has('arrowdown')?1:0)-(k.has('w')||k.has('arrowup')?1:0)
             if(i.target&&dx===0&&dz===0){const x=i.target.x-g.x,z=i.target.z-g.z,d=Math.hypot(x,z);if(d<.25)i.target=null;else{dx=x/d;dz=z/d}}
-            step(g,STEP,dx,dz);if(g.phase==='ready')g.time+=STEP;acc-=STEP
+            presentation.beforeStep(g);step(g,STEP,dx,dz);if(g.phase==='ready')g.time+=STEP;acc-=STEP
           }
         }
         if(previousPhase!==g.phase){previousPhase=g.phase;clear();sync()}
         if(g.shotSerial!==shots)tone('shot');if(g.sellSerial!==sales)tone('sell');if(g.hitSerial!==hits)tone('hit')
-        scene!.render(g)
+        scene!.render(presentation.sample(g,acc/STEP))
         if(now-lastUi>100){sync();lastUi=now}
         if(g.revision!==savedRevision&&now-lastSave>1000){persist();savedRevision=g.revision;lastSave=now}
       })
