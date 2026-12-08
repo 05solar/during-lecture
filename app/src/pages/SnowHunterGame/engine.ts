@@ -13,6 +13,7 @@ export const attackDuration = (rifle:boolean) => rifle?.32:.68
 export const attackImpact = (rifle:boolean) => rifle?.1:.4
 export const SAVE_KEY = 'minigame-arcade:snowhunter:v1'
 export const STEP = 1/60
+export const BEAR_LOOT_DELAY = .9
 export const SELL = {x:-6,z:8}, SHOP = {x:6,z:8}, CAMP = {x:0,z:7}
 export const ZONES = [
   {name:'눈빛 초원',subtitle:'FROST MEADOW',price:0,weapon:0,color:'#dce9e9'},
@@ -87,7 +88,7 @@ export function unlockZone(g:State):boolean {
 }
 export function openShop(g:State){if(g.phase==='playing'&&nearShop(g)){g.phase='shop';g.moving=false;g.shopLatch=true;return true}return false}
 export function recall(g:State){if(g.phase!=='playing'||g.recallIn>0)return false;g.x=CAMP.x;g.z=CAMP.z;g.recallIn=8;g.target=-1;g.moving=false;g.pendingHit=null;g.swing=0;g.transfers=[];return true}
-function kill(g:State,b:Bear){b.hp=0;b.mode='dead';b.timer=14;g.progress.kills++;g.revision++;const count=8+b.tier*6+(b.elite?16:0);g.drops.push({id:g.nextId++,x:b.x,z:b.z,count,readyAt:g.time+.7});g.effects.push({x:b.x,z:b.z,life:.6,kind:'snow'});checkQuests(g)}
+function kill(g:State,b:Bear){b.hp=0;b.mode='dead';b.timer=14;g.progress.kills++;g.revision++;const count=8+b.tier*6+(b.elite?16:0);g.drops.push({id:g.nextId++,x:b.x,z:b.z,count,readyAt:g.time+BEAR_LOOT_DELAY});g.effects.push({x:b.x,z:b.z,life:.6,kind:'snow'});checkQuests(g)}
 export function step(g:State,dt:number,mx=0,mz=0):void {
   if(!['playing','rescue'].includes(g.phase)||!Number.isFinite(dt)||dt<=0)return
   dt=Math.min(dt,.05);g.time+=dt;g.noticeTime=Math.max(0,g.noticeTime-dt);g.recallIn=Math.max(0,g.recallIn-dt)
@@ -103,7 +104,6 @@ export function step(g:State,dt:number,mx=0,mz=0):void {
   }
   if(g.z>1)g.hp=Math.min(100,g.hp+18*dt)
   if(!nearShop(g))g.shopLatch=false
-  if(nearShop(g)&&!g.shopLatch){openShop(g);return}
   g.sellIn-=dt
   if(distance(g,SELL)<3&&g.progress.bag>0&&g.sellIn<=0){const value=meatPrice(g.progress);g.progress.bag--;g.progress.coins+=value;g.progress.earned+=value;g.progress.sold++;g.sellIn=.085;g.sellSerial++;g.revision++;
     g.transfers.push({id:g.nextId++,kind:'sale',x:g.x,z:g.z,start:g.time,slot:g.progress.bag,amount:1},{id:g.nextId++,kind:'cash',x:SELL.x,z:SELL.z,start:g.time+.4,slot:0,amount:value});checkQuests(g)}

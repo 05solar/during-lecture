@@ -4,7 +4,9 @@ Download: https://vinish-models.pages.dev/bears/polar-bear.glb
 License: Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 Downloaded: 2026-12-04
-Changes: no changes to the GLB file. Runtime scaling, orientation, animation selection and an original skeletal death animation.
+Changes (2026-12-08): added an original Death animation to the GLB, with 30 skeletal tracks and 49 sampled poses. The legs buckle, torso rolls onto the flank and head settles. Root height is baked against the deformed mesh to retain ground contact. Original geometry, textures and six animation clips are preserved.
+Reproduction: from app/, run node src/pages/SnowHunterGame/assets/prepare-bear.mjs. The GLB extras record the original source SHA-256 and buffer bounds for repeatable regeneration.
+Runtime: scale and orientation, pose crossfades and a short opacity fade after the grounded final pose.
 Attribution is also available in the game's pause menu.
 
 Hunter and axe: KayKit Character Pack: Adventurers 1.0 by Kay Lousberg

@@ -2,13 +2,13 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
-import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import bearUrl from './assets/polar-bear.glb?url'
 import hunterUrl from './assets/hunter.glb?url'
 import axeUrl from './assets/hunter-axe.glb?url'
 import { SELL, SHOP, ZONES, capacity, distance, type State, type Bear } from './engine'
 import { arc, cashCount, cashSlot, deathPose, flightProgress, meatSlot, smooth } from './animation'
 import { createHunter } from './hunter'
+import { createBear } from './bear'
 
 export function createScene(host:HTMLElement) {
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
@@ -83,25 +83,19 @@ export function createScene(host:HTMLElement) {
   for(const o of [cargo,cargoFat,cash,cashBands,flightMeat,flightFat,flightCash,flightBands]){o.frustumCulled=false;o.count=0}scene.add(flightMeat,flightFat,flightCash,flightBands)
   const rangeRing=groundRing(0,0,2.9,p.navy);const rangeGeometry=new THREE.TorusGeometry(1,.008,5,64);geometry.push(rangeGeometry);rangeRing.geometry=rangeGeometry;rangeRing.visible=false
   const goalMarker=groundRing(0,0,1,p.gold);goalMarker.visible=false
-  const bearViews=new Map<number,{root:THREE.Group;pivot:THREE.Group;model:THREE.Object3D;mixer:THREE.AnimationMixer;actions:Record<string,THREE.AnimationAction>;active:string;bar:THREE.Mesh;health:THREE.Group;warn:THREE.Mesh}>()
+  const bearViews=new Map<number,{actor:ReturnType<typeof createBear>;bar:THREE.Mesh;health:THREE.Group;warn:THREE.Mesh}>()
   let bearAsset:GLTF|null=null,hunter:ReturnType<typeof createHunter>|null=null,disposed=false
   const loadedAssets:GLTF[]=[]
   renderer.domElement.dataset.actors='loading'
   const load=(url:string)=>new GLTFLoader().loadAsync(url).then(asset=>{if(disposed)disposeAsset(asset);else loadedAssets.push(asset);return asset})
   const ready=Promise.all([load(bearUrl),load(hunterUrl),load(axeUrl)]).then(([bear,person,axe])=>{if(disposed)return;bearAsset=bear;hunter=createHunter(person,axe);scene.add(hunter.root);renderer.domElement.dataset.actors='ready'})
   function disposeAsset(asset:GLTF){const gs=new Set<THREE.BufferGeometry>(),ms=new Set<THREE.Material>(),ts=new Set<THREE.Texture>();asset.scene.traverse(o=>{if(o instanceof THREE.Mesh){gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){ms.add(m);for(const value of Object.values(m))if(value instanceof THREE.Texture)ts.add(value)}}if(o instanceof THREE.SkinnedMesh)o.skeleton.dispose()});gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());ts.forEach(t=>t.dispose())}
-  function bearView(b:Bear){const root=new THREE.Group(),pivot=new THREE.Group(),model=clone(bearAsset!.scene);model.updateMatrixWorld(true);const bounds=new THREE.Box3().setFromObject(model),size=bounds.getSize(new THREE.Vector3()),scale=(b.elite?2.5:1.55+b.tier*.17)/size.y
-    model.scale.multiplyScalar(scale);pivot.position.y=.65;model.position.y=-bounds.min.y*scale-.65;pivot.add(model);root.add(pivot);scene.add(root)
-    model.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=true;o.receiveShadow=true}})
-    const mixer=new THREE.AnimationMixer(model),actions:Record<string,THREE.AnimationAction>={};bearAsset!.animations.forEach(clip=>{actions[clip.name]=mixer.clipAction(clip)})
-    const deathTracks:THREE.KeyframeTrack[]=[]
-    for(const [name,x,z] of [['Front_Upper_L',.7,.25],['Front_Upper_R',.8,-.15],['Front_Lower_L',-1.1,0],['Front_Lower_R',-1.2,0],['Hind_Upper_L',-.6,.1],['Hind_Upper_R',-.7,-.1],['Hind_Lower_L',.9,0],['Hind_Lower_R',1,0],['Neck1',.18,.2],['Head',.3,.2]] as const){const bone=model.getObjectByName(name);if(!bone)continue;const base=bone.quaternion.clone(),end=base.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(x,0,z)));deathTracks.push(new THREE.QuaternionKeyframeTrack(`${bone.uuid}.quaternion`,[0,.18,.62,1.85],[...base.toArray(),...base.clone().slerp(end,.3).toArray(),...end.toArray(),...end.toArray()]))}
-    actions.Death=mixer.clipAction(new THREE.AnimationClip('Death',1.85,deathTracks))
+  function bearView(b:Bear){const actor=createBear(bearAsset!,b.elite?2.5:1.55+b.tier*.17);scene.add(actor.root)
     const health=new THREE.Group();scene.add(health);mesh(health,box,p.dark,0,0,0,2,.12,.1);const bar=mesh(health,box,p.red,0,0,.03,1.96,.1,.1)
     const warn=groundRing(b.x,b.z,b.elite?2.5:1.8,p.red);warn.visible=false
-    const view={root,pivot,model,mixer,actions,active:'',bar,health,warn};bearViews.set(b.id,view);return view
+    const view={actor,bar,health,warn};bearViews.set(b.id,view);return view
   }
-  function removeBear(id:number){const v=bearViews.get(id);if(!v)return;v.mixer.stopAllAction();v.mixer.uncacheRoot(v.model);v.model.traverse(o=>{if(o instanceof THREE.SkinnedMesh)o.skeleton.dispose()});scene.remove(v.root,v.health,v.warn);bearViews.delete(id)}
+  function removeBear(id:number){const v=bearViews.get(id);if(!v)return;v.actor.dispose();scene.remove(v.actor.root,v.health,v.warn);bearViews.delete(id)}
   const drops=new Map<number,THREE.Group>()
   const traceGeo=new THREE.BoxGeometry(.08,.08,1);geometry.push(traceGeo);const traceMat=new THREE.MeshBasicMaterial({color:'#edbd53',toneMapped:false});materials.push(traceMat)
   const tracePool=new THREE.InstancedMesh(traceGeo,traceMat,16);scene.add(tracePool);tracePool.frustumCulled=false
@@ -140,10 +134,8 @@ export function createScene(host:HTMLElement) {
     goalMarker.visible=g.phase==='playing'&&g.progress.bag>=capacity(g.progress);goalMarker.position.set(SELL.x,.1,SELL.z);goalMarker.scale.setScalar(2.9+(reduced.matches?0:Math.sin(g.time*4)*.12));goalMarker.rotation.x=-Math.PI/2
     rangeRing.visible=g.target>=0&&g.phase==='playing';rangeRing.position.set(g.x,.06,g.z);rangeRing.scale.setScalar(g.progress.levels.weapon>=3?7:2.9)
     let dying=0
-    if(bearAsset)for(const b of g.bears){const dead=b.mode==='dead',age=14-b.timer,pose=deathPose(reduced.matches?1:age),visible=distance(g,b)<30&&(!dead||age<1.85);if(!visible){removeBear(b.id);continue}const v=bearViews.get(b.id)??bearView(b)
-      v.root.position.set(b.x,dead?-pose.sink:b.hit>0?.06:0,b.z);v.root.rotation.y=b.yaw;v.pivot.rotation.z=dead?pose.roll:0;if(dead)dying++
-      const animation=dead?'Death':b.mode==='warn'?'Roar':b.mode==='walk'?'Walk':'Idle';if(v.active!==animation){v.actions[v.active]?.stop();v.actions[animation]?.reset().setLoop(dead?THREE.LoopOnce:THREE.LoopRepeat,dead?1:Infinity).play();v.actions[animation].clampWhenFinished=dead;v.active=animation}
-      if(dead){v.actions.Death.time=reduced.matches?1:age;v.mixer.update(0)}else v.mixer.update(dt)
+    if(bearAsset)for(const b of g.bears){const dead=b.mode==='dead',age=14-b.timer,visible=distance(g,b)<30&&(!dead||deathPose(age).visible);if(!visible){removeBear(b.id);continue}const v=bearViews.get(b.id)??bearView(b)
+      v.actor.update(b,dt);if(dead)dying++
       v.health.visible=b.hp<b.maxHp&&b.hp>0;v.health.position.set(b.x,b.elite?3.4:2.6+b.tier*.2,b.z);v.bar.scale.x=1.96*Math.max(0,b.hp/b.maxHp)
       v.warn.visible=b.mode==='warn';v.warn.position.set(b.x,.08,b.z);v.warn.scale.setScalar((b.elite?2.5:1.8)*(1-b.timer*.3))
     }

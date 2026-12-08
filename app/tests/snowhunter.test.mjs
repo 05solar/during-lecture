@@ -6,6 +6,18 @@ const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,u
 const run=(g,seconds,x=0,z=0)=>{for(let t=0;t<seconds;t+=STEP)step(g,STEP,x,z)}
 const live=()=>createState(freshProgress(),'playing')
 
+const inputSource=buildSync({entryPoints:['src/pages/SnowHunterGame/input.ts'],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text
+const {movementKey,movementVector}=await import(`data:text/javascript;base64,${Buffer.from(inputSource).toString('base64')}`)
+test('movement recognizes physical keys, Korean fallback and legacy events without remapping unrelated physical keys',()=>{
+  for(const [code,key,keyCode,expected] of [['KeyW','Process',229,'w'],['','ㅁ',229,'a'],['Unidentified','ㅇ',229,'d'],['','Process',83,'s'],['KeyQ','a',65,null],['ArrowUp','ArrowUp',38,'arrowup']])assert.equal(movementKey({code,key,keyCode}),expected)
+})
+test('keyboard directions override a pointer; opposite keys and independent arrow keys release correctly',()=>{
+  assert.deepEqual(movementVector(new Set(['d']),-1,-1),{x:1,z:0})
+  assert.deepEqual(movementVector(new Set(['w','s']),1,1),{x:0,z:0})
+  const held=new Set(['w','arrowup']);held.delete('w');assert.deepEqual(movementVector(held,1,1),{x:0,z:-1})
+  held.clear();assert.deepEqual(movementVector(held,.3,.7),{x:.3,z:.7})
+})
+
 const presentationSource=buildSync({entryPoints:['src/pages/SnowHunterGame/presentation.ts'],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text
 const {createPresentation}=await import(`data:text/javascript;base64,${Buffer.from(presentationSource).toString('base64')}`)
 test('presentation advances on every display frame at 60/90/120/144 Hz and irregular cadence',()=>{
@@ -41,7 +53,7 @@ test('first hunt yields meat and quest gold; trading earns coins and permits a r
   assert.ok(g.hp>0);const meat=g.progress.bag,coins=g.progress.coins
   assert.equal(recall(g),true);assert.equal(recall(g),false);Object.assign(g,SELL);run(g,2)
   assert.equal(g.progress.bag,0);assert.equal(g.progress.sold,meat);assert.equal(g.progress.coins,coins+meat*4)
-  Object.assign(g,SHOP);run(g,STEP);assert.equal(g.phase,'shop')
+  Object.assign(g,SHOP);run(g,STEP);assert.equal(openShop(g),true);assert.equal(g.phase,'shop')
   assert.equal(buyUpgrade(g,'weapon'),true);assert.equal(g.progress.levels.weapon,1);assert.equal(g.progress.coins,coins+meat*4-24)
 })
 test('full bags retain uncollected meat, nearby drops merge, and selling frees capacity',()=>{
@@ -71,9 +83,10 @@ test('closed regions block travel and open passages respect the ice walls',()=>{
   const a=live(),b=live();a.bears=[];b.bears=[];run(a,1,1,-1);run(b,1,0,-1)
   assert.ok(Math.abs(Math.hypot(a.x,a.z-7)-Math.abs(b.z-7))<1e-6)
 })
-test('pause and shop freeze simulation; leaving the shop clears its entry latch',()=>{
-  const g=live();Object.assign(g,SHOP);step(g,STEP);assert.equal(g.phase,'shop');const saved=structuredClone(g);run(g,5,1,1);assert.deepEqual(g,saved)
-  g.phase='playing';step(g,STEP);assert.equal(g.phase,'playing');g.x=0;step(g,STEP);Object.assign(g,SHOP);step(g,STEP);assert.equal(g.phase,'shop')
+test('walking through the shop never interrupts movement; explicit shopping and pause freeze simulation',()=>{
+  const g=live();run(g,2,1,0);assert.equal(g.phase,'playing');assert.ok(g.x>10)
+  Object.assign(g,SHOP);assert.equal(openShop(g),true);const saved=structuredClone(g);run(g,5,1,1);assert.deepEqual(g,saved)
+  g.phase='playing';step(g,STEP);assert.equal(g.phase,'playing');g.x=0;step(g,STEP);Object.assign(g,SHOP);step(g,STEP);assert.equal(g.phase,'playing');assert.equal(openShop(g),true)
   g.phase='paused';const time=g.time;run(g,4);assert.equal(g.time,time)
 })
 test('failed hunts rescue the player, lose only a quarter of carried meat, and camp heals safely',()=>{
@@ -113,7 +126,7 @@ test('a fresh expedition can fund all four regions and complete all ten objectiv
     }
     if(mode==='hunt'&&(p.bag>=capacity(p)||g.hp<30)){if(recall(g))mode='sell';else walk({x:0,z:7});continue}
     if(mode==='sell'){walk(SELL);if(distance(g,SELL)<2.8&&p.bag===0)mode='shop';continue}
-    if(mode==='shop'){walk(SHOP);continue}
+    if(mode==='shop'){walk(SHOP);if(distance(g,SHOP)<2.8)openShop(g);continue}
     const drop=g.drops.filter(d=>d.count>0).sort((a,b)=>distance(g,a)-distance(g,b))[0]
     const bear=g.bears.filter(b=>b.hp>0).sort((a,b)=>distance(g,a)-distance(g,b))[0]
     if(drop)walk(drop);else if(bear)walk(bear);else {recall(g);mode='sell';step(g,STEP)}
@@ -125,7 +138,7 @@ test('melee damage waits for impact; death precedes collectible meat and pickup 
   const g=live();g.x=-4;g.z=-5;g.bears=g.bears.slice(0,1);const b=g.bears[0];b.hp=1
   step(g,STEP);assert.equal(b.hp,1);assert.ok(g.pendingHit);assert.equal(g.attackSerial,1)
   run(g,.3);assert.equal(b.hp,1);run(g,.15);assert.equal(b.mode,'dead');assert.equal(g.progress.bag,0);assert.ok(g.drops[0].readyAt>g.time)
-  run(g,.75);assert.equal(g.progress.bag,8);assert.equal(g.transfers.filter(t=>t.kind==='pickup').length,8)
+  run(g,.95);assert.equal(g.progress.bag,8);assert.equal(g.transfers.filter(t=>t.kind==='pickup').length,8)
   assert.equal(new Set(g.transfers.map(t=>t.id)).size,8);assert.deepEqual(g.transfers.map(t=>t.slot),[0,1,2,3,4,5,6,7])
   const events=structuredClone(g.transfers),time=g.time;g.phase='paused';run(g,5);assert.deepEqual(g.transfers,events);assert.equal(g.time,time)
   g.phase='playing';run(g,2);assert.equal(g.progress.bag,8);assert.equal(g.transfers.length,0)

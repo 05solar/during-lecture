@@ -4,6 +4,7 @@ import GamePage from '../../components/GamePage/GamePage'
 import { submitScore } from '../../lib/scoreStore'
 import { createScene } from './scene'
 import { createPresentation } from './presentation'
+import { movementKey, movementVector } from './input'
 import { STEP, QUESTS, ZONES, UPGRADES, buyUpgrade, capacity, createState, damage, freshProgress, loadProgress, meatPrice, nearShop, openShop, recall, saveProgress, speed, step, unlockZone, upgradeCost, weaponName, zoneAt, type State, type Upgrade } from './engine'
 import './SnowHunterGame.css'
 
@@ -31,7 +32,8 @@ export default function SnowHunterGame() {
   const input=useRef({keys:new Set<string>(),dx:0,dz:0,pointer:-1,ox:0,oy:0,moved:false,target:null as null|{x:number;z:number}})
   const [stick,setStick]=useState<{x:number;y:number;dx:number;dy:number}|null>(null)
   const sync=useCallback(()=>setUi(snapshot(game.current!)),[])
-  const clear=useCallback(()=>{const i=input.current;i.keys.clear();i.dx=0;i.dz=0;i.pointer=-1;i.target=null;setStick(null)},[])
+  const clearPointer=useCallback(()=>{const i=input.current,pointer=i.pointer;i.dx=0;i.dz=0;i.pointer=-1;i.target=null;setStick(null);if(pointer>=0&&host.current?.hasPointerCapture(pointer))host.current.releasePointerCapture(pointer)},[])
+  const clear=useCallback(()=>{input.current.keys.clear();clearPointer()},[clearPointer])
   const persist=useCallback(()=>{const p=game.current!.progress;saveProgress(p);try{submitScore('snowhunter',p.earned+p.kills*10)}catch{/* Optional storage must never interrupt a hunt. */}},[])
   const tone=useCallback((kind:'shot'|'sell'|'hit')=>{
     if(!game.current!.progress.sound||!audio.current||audio.current.state!=='running')return
@@ -58,7 +60,7 @@ export default function SnowHunterGame() {
         if(ready){
           acc+=elapsed
           while(acc>=STEP){
-            const i=input.current,k=i.keys;let dx=i.dx+(k.has('d')||k.has('arrowright')?1:0)-(k.has('a')||k.has('arrowleft')?1:0),dz=i.dz+(k.has('s')||k.has('arrowdown')?1:0)-(k.has('w')||k.has('arrowup')?1:0)
+            const i=input.current,v=movementVector(i.keys,i.dx,i.dz);let dx=v.x,dz=v.z
             if(i.target&&dx===0&&dz===0){const x=i.target.x-g.x,z=i.target.z-g.z,d=Math.hypot(x,z);if(d<.25)i.target=null;else{dx=x/d;dz=z/d}}
             presentation.beforeStep(g);step(g,STEP,dx,dz);if(g.phase==='ready')g.time+=STEP;acc-=STEP
           }
@@ -78,16 +80,16 @@ export default function SnowHunterGame() {
   useEffect(()=>{
     const down=(e:KeyboardEvent)=>{
       if(e.ctrlKey||e.metaKey||e.altKey)return
-      const key=keyboardKey(e),g=game.current!
-      if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)&&g.phase==='playing'){e.preventDefault();input.current.keys.add(key);input.current.target=null}
+      const key=keyboardKey(e),move=movementKey(e),g=game.current!
+      if(move&&g.phase==='playing'){e.preventDefault();input.current.keys.add(move);clearPointer();return}
       if((key==='p'||key==='escape')&&!e.repeat){e.preventDefault();if(g.phase==='playing')pause();else if(g.phase==='paused'||g.phase==='shop'){g.phase='playing';clear();sync();stage.current?.focus()}}
-      if(key==='e'&&g.phase==='playing'){openShop(g);clear();sync()}
+      if(key==='e'&&g.phase==='playing'&&openShop(g)){e.preventDefault();clear();sync()}
       if(key==='tab'&&panel.current){const nodes=panel.current.querySelectorAll<HTMLElement>('button:not(:disabled),a[href]'),first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}
     }
-    const up=(e:KeyboardEvent)=>input.current.keys.delete(keyboardKey(e))
-    window.addEventListener('keydown',down);window.addEventListener('keyup',up)
-    return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up)}
-  },[clear,pause,sync])
+    const up=(e:KeyboardEvent)=>{const move=movementKey(e);if(move)input.current.keys.delete(move)}
+    window.addEventListener('keydown',down,true);window.addEventListener('keyup',up,true)
+    return()=>{window.removeEventListener('keydown',down,true);window.removeEventListener('keyup',up,true)}
+  },[clear,clearPointer,pause,sync])
   useEffect(()=>{if(['ready','shop','paused'].includes(ui.phase))panel.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()},[ui.phase,loaded,reset])
 
   const p=ui.progress,q=QUESTS[p.quest],next=ZONES[p.zone+1],modal=['ready','paused','shop'].includes(ui.phase)
@@ -99,8 +101,8 @@ export default function SnowHunterGame() {
         <div className="snow-viewport" ref={host}
           onPointerDown={e=>{if(game.current!.phase!=='playing'||!loaded||e.button!==0)return;e.preventDefault();stage.current?.focus();e.currentTarget.setPointerCapture(e.pointerId);const i=input.current;i.pointer=e.pointerId;i.ox=e.clientX;i.oy=e.clientY;i.moved=false;i.target=null;const r=e.currentTarget.getBoundingClientRect();setStick({x:e.clientX-r.left,y:e.clientY-r.top,dx:0,dy:0})}}
           onPointerMove={e=>{const i=input.current;if(i.pointer!==e.pointerId)return;const dx=e.clientX-i.ox,dy=e.clientY-i.oy,l=Math.hypot(dx,dy);i.moved||=l>7;const scale=55/Math.max(55,l);i.dx=dx*scale/55;i.dz=dy*scale/55;setStick(s=>s?{...s,dx:dx*scale,dy:dy*scale}:null)}}
-          onPointerUp={e=>{const i=input.current;if(i.pointer!==e.pointerId)return;const target=!i.moved?view.current?.project(e.clientX,e.clientY):null;clear();if(target)input.current.target=target;e.currentTarget.releasePointerCapture(e.pointerId)}}
-          onPointerCancel={clear} onLostPointerCapture={()=>{input.current.dx=0;input.current.dz=0;input.current.pointer=-1;setStick(null)}}/>
+          onPointerUp={e=>{const i=input.current;if(i.pointer!==e.pointerId)return;const target=!i.moved&&!i.keys.size?view.current?.project(e.clientX,e.clientY):null;clearPointer();if(target)input.current.target=target}}
+          onPointerCancel={clearPointer} onLostPointerCapture={()=>{input.current.dx=0;input.current.dz=0;input.current.pointer=-1;setStick(null)}}/>
         {stick&&<div className="snow-stick" style={{left:stick.x,top:stick.y}}><i style={{transform:`translate(${stick.dx}px, ${stick.dy}px)`}}/></div>}
         {!modal&&<>
           <div className="snow-hud">
@@ -118,7 +120,7 @@ export default function SnowHunterGame() {
           {ui.phase==='ready'?<>
             <span className="snow-eyebrow">SNOWBOUND / HUNT & BUILD</span><h2>설원 사냥꾼</h2><p>사냥하고, 짊어지고, 더 멀리.</p><div className="snow-intro"><Icon name="axe"/><span>곰을 사냥해 고기를 팔고<br/>나만의 장비와 사냥터를 키워보세요.</span></div>
             <button className="snow-primary" disabled={!loaded||!!error} onClick={resume}>{p.kills||p.earned?'탐험 이어하기':'사냥 시작'}</button>
-            <small>WASD / 방향키 · 드래그로 이동<br/>가까이 가면 자동 사냥 · 수집 · 판매</small>
+            <small>WASD / 방향키 · 드래그로 이동<br/>자동 사냥 · 수집 · 판매 / 상점 앞에서 E</small>
             {p.kills>0&&<span className="snow-save-note">{ZONES[p.zone].name} · {weaponName(p)} · {p.coins.toLocaleString()}G</span>}
           </>:ui.phase==='shop'?<>
             <div className="snow-panel-head"><div><span className="snow-eyebrow">BASECAMP / EQUIPMENT</span><h2>장비 강화</h2></div><button aria-label="상점 닫기" className="snow-icon-button" onClick={resume}><Icon name="close"/></button></div>
@@ -128,7 +130,7 @@ export default function SnowHunterGame() {
           </>:<>
             <span className="snow-eyebrow">TAKE A BREATHER</span><h2>잠시 쉬어가기</h2><p>{weaponName(p)} · 사냥 {p.kills}마리 · 판매 {p.sold}개</p>
             {reset?<><p>현재 골드, 장비, 사냥터를 초기화합니다.<br/>아케이드 최고 기록은 유지됩니다.</p><button className="snow-primary" onClick={()=>{game.current=createState(freshProgress(),'playing');persist();resume()}}>처음부터 시작하기</button><button className="snow-secondary" onClick={()=>setReset(false)}>취소</button></>:<><button className="snow-primary" onClick={resume}>계속 사냥하기</button><button className="snow-secondary" onClick={()=>{game.current!.progress.sound=!p.sound;wakeAudio();persist();sync()}}>효과음 {p.sound?'켜짐':'꺼짐'}</button><button className="snow-secondary" onClick={()=>setReset(true)}>새 탐험</button></>}
-            <p className="snow-guide">이동: WASD / 방향키 / 드래그<br/>공격·수집: 자동 · 휴식: 캠프<br/>판매: 왼쪽 노란 원 · 강화: 오른쪽 파란 원</p>
+            <p className="snow-guide">이동: WASD / 방향키 / 드래그<br/>공격·수집: 자동 · 휴식: 캠프<br/>판매: 왼쪽 노란 원 · 강화: 오른쪽 파란 원에서 E</p>
             <small className="snow-credits">Hunter & axe: <a href="https://kaylousberg.itch.io/kaykit-adventurers" target="_blank" rel="noreferrer">KayKit / Kay Lousberg</a> · CC0<br/>Polar Bear by <a href="https://vinish.dev/free-3d-models/bears#polar-bear" target="_blank" rel="noreferrer">vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><br/>게임에서 크기·애니메이션 조정, 곰 사망 동작 추가</small>
           </>}
         </div></div>}

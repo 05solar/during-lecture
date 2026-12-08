@@ -17,6 +17,44 @@ const shot=name=>page.screenshot({path:join(tmpdir(),`snowhunter-${name}.png`),f
 const move=async(key,ms)=>{await page.keyboard.down(key);await page.clock.runFor(ms);await page.keyboard.up(key);await page.clock.runFor(120)}
 const start=async()=>{await page.getByRole('button',{name:/^(사냥 시작|탐험 이어하기)$/}).click();await page.clock.runFor(150)}
 
+test('held WASD survives clicks, dragging and pointer cancellation, and crossing the shop stays playable',async()=>{
+  await goto();await start();const viewport=page.locator('.snow-viewport'),r=await viewport.boundingBox()
+  await page.keyboard.down('d');await page.clock.runFor(500)
+  await page.mouse.click(r.x+r.width*.45,r.y+r.height*.6);const clicked=Number(await stat('x'));await page.clock.runFor(400)
+  assert.ok(Number(await stat('x'))>clicked+1.5,'click release must not clear the held keyboard key');assert.equal(await stat('phase'),'playing')
+  await page.mouse.move(r.x+r.width*.5,r.y+r.height*.7);await page.mouse.down();await page.mouse.move(r.x+r.width*.5-80,r.y+r.height*.7)
+  const dragged=Number(await stat('x')),z=Number(await stat('z'));await page.clock.runFor(350)
+  assert.ok(Number(await stat('x'))>dragged+1.4,'keyboard must win over an opposite drag');assert.equal(Number(await stat('z')),z)
+  await viewport.dispatchEvent('pointercancel',{pointerId:1});const cancelled=Number(await stat('x'));await page.clock.runFor(300)
+  assert.ok(Number(await stat('x'))>cancelled+1);assert.equal(await stat('phase'),'playing')
+  await page.keyboard.up('d');await page.mouse.up();await page.clock.runFor(200);const stopped=await stat('x');await page.clock.runFor(300);assert.equal(await stat('x'),stopped)
+  await page.keyboard.down('w');await page.keyboard.down('a');await page.clock.runFor(300);await page.keyboard.up('a');await page.clock.runFor(150)
+  const x=await stat('x'),before=Number(await stat('z'));await page.clock.runFor(300);assert.equal(await stat('x'),x);assert.ok(Number(await stat('z'))<before-1)
+  await page.keyboard.up('w')
+})
+
+test('bear asset death blends from walking, stays grounded, settles and holds its final pose',async()=>{
+  await page.goto(base)
+  const result=await page.evaluate(async()=>{
+    const [T,{GLTFLoader},{createBear},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/src/pages/SnowHunterGame/bear.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    const asset=await new GLTFLoader().loadAsync('/src/pages/SnowHunterGame/assets/polar-bear.glb'),actor=createBear(asset,2.5),b=engine.createState().bears[0]
+    b.mode='walk';actor.update(b,.27)
+    const meshes=[];actor.root.traverse(o=>{if(o.isSkinnedMesh)meshes.push(o)})
+    const vertices=()=>meshes.flatMap(mesh=>{mesh.skeleton.update();return Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(mesh.matrixWorld))})
+    const before=vertices();b.mode='dead';b.hp=0;b.timer=14;actor.update(b,0);const first=vertices()
+    const entryJump=Math.max(...first.map((p,i)=>p.distanceTo(before[i]))),floors=[],heights=[];let previous=first,maxJump=0
+    for(let i=1;i<=96;i++){b.timer=14-i/60;actor.update(b,1/60);const now=vertices();if(i>12)floors.push(Math.min(...now.map(p=>p.y)));heights.push(Math.max(...now.map(p=>p.y)));for(let j=0;j<now.length;j++)maxJump=Math.max(maxJump,now[j].distanceTo(previous[j]));previous=now}
+    const resting=vertices().map(p=>p.toArray());actor.update(b,0);const paused=vertices().map(p=>p.toArray())
+    b.timer=12;actor.update(b,.1);const fade=meshes[0].material.opacity;b.timer=11.6;actor.update(b,.1);const visible=actor.root.visible
+    actor.dispose();return {entryJump,maxJump,floors,heights,resting,paused,fade,visible,clips:asset.animations.map(c=>c.name)}
+  })
+  assert.ok(result.clips.includes('Death'));assert.ok(result.entryJump<.001,'death starts from the currently displayed gait pose')
+  assert.ok(result.maxJump<.5,`no large skin jump: ${result.maxJump}`)
+  assert.ok(Math.min(...result.floors)>-.06,`no penetration: ${Math.min(...result.floors)}`);assert.ok(Math.max(...result.floors)<.08,'body remains on the snow')
+  assert.ok(result.heights.at(-1)<result.heights[0]*.7,'bear must lie on its side');assert.deepEqual(result.resting,result.paused)
+  assert.ok(result.fade>0&&result.fade<1);assert.equal(result.visible,false)
+})
+
 test('physical WASD works with Korean IME and still animates with reduced motion enabled',async()=>{
   await page.emulateMedia({reducedMotion:'reduce'});await goto();await start()
   const press=(code,key,type)=>page.evaluate(({code,key,type})=>window.dispatchEvent(new KeyboardEvent(type,{code,key,bubbles:true,isComposing:true})),{code,key,type})
@@ -68,7 +106,7 @@ test('real inputs complete a hunt, collect meat, sell it, buy equipment and pers
   assert.ok(Number(await stat('kills'))>=1);assert.ok(Number(await stat('bag'))>0);await shot('first-hunt')
   await page.getByRole('button',{name:'캠프로 귀환',exact:true}).click();await page.clock.runFor(200);await move('a',1000);await page.clock.runFor(2000)
   assert.equal(Number(await stat('bag')),0);assert.ok(Number(await stat('coins'))>=44);await shot('traded')
-  await move('d',1800);assert.equal(await stat('phase'),'shop');await shot('shop-desktop')
+  await move('d',1800);assert.equal(await stat('phase'),'playing');await page.keyboard.press('e');assert.equal(await stat('phase'),'shop');await shot('shop-desktop')
   await page.getByRole('button',{name:'무기 강화 24 골드',exact:true}).click();assert.equal(Number(await stat('weapon')),1)
   await page.getByRole('button',{name:'상점 닫기'}).click();await page.clock.runFor(500);assert.equal(await stat('phase'),'playing')
   await page.reload();await ready();await page.clock.runFor(150);assert.equal(Number(await stat('weapon')),1);assert.ok(await page.getByRole('button',{name:'탐험 이어하기'}).isVisible())
@@ -82,7 +120,7 @@ test('pause, focus loss, pointer cancellation and audio work without stuck movem
 })
 test('advanced saved progression unlocks all regions and keeps the shop usable on a narrow screen',async()=>{
   await page.addInitScript(({key})=>localStorage.setItem(key,JSON.stringify({version:1,coins:8000,bag:20,levels:{weapon:5,pack:3,boots:2,trade:2},zone:0,kills:40,sold:90,earned:6000,quest:6,sound:false})),{key})
-  await goto();await start();await move('d',650);assert.equal(await stat('phase'),'shop')
+  await goto();await start();await move('d',650);await page.getByRole('button',{name:'장비 강화 E',exact:true}).click();assert.equal(await stat('phase'),'shop')
   for(let n=1;n<4;n++){await page.getByRole('button',{name:/G · 사냥터 개척/}).click();assert.equal(Number(await stat('zone')),n)}
   await page.setViewportSize({width:320,height:844});await page.clock.runFor(150);await shot('shop-mobile');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
   await page.getByRole('button',{name:'상점 닫기'}).click();await move('a',650);await move('w',5500);await shot('glacier-rifle');assert.ok(Number(await stat('z'))<-24)
