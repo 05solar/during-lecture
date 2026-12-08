@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildSync } from 'esbuild'
 const source=buildSync({entryPoints:['src/pages/SnowHunterGame/engine.ts'],bundle:true,write:false,platform:'node',format:'esm'}).outputFiles[0].text
-const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,upgradeCost,unlockZone,recall,SELL,SHOP,ZONES,UPGRADES,openShop,transferDuration}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
+const {createState,freshProgress,restoreProgress,STEP,step,capacity,buyUpgrade,upgradeCost,unlockZone,recall,SELL,SHOP,ZONES,UPGRADES,openShop,transferDuration,CASH_DESK,weaponName}=await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)
 const run=(g,seconds,x=0,z=0)=>{for(let t=0;t<seconds;t+=STEP)step(g,STEP,x,z)}
 const live=()=>createState(freshProgress(),'playing')
 
@@ -51,7 +51,7 @@ test('first hunt yields meat and quest gold; trading earns coins and permits a r
   const g=live();g.x=-4;g.z=-5;run(g,5)
   assert.ok(g.progress.kills>=1);assert.ok(g.progress.bag>0);assert.equal(g.progress.quest,1)
   assert.ok(g.hp>0);const meat=g.progress.bag,coins=g.progress.coins
-  assert.equal(recall(g),true);assert.equal(recall(g),false);Object.assign(g,SELL);run(g,2)
+  assert.equal(recall(g),true);assert.equal(recall(g),false);Object.assign(g,SELL);run(g,8);assert.ok(g.progress.marketCash>0);Object.assign(g,CASH_DESK);run(g,1)
   assert.equal(g.progress.bag,0);assert.equal(g.progress.sold,meat);assert.equal(g.progress.coins,coins+meat*4)
   Object.assign(g,SHOP);run(g,STEP);assert.equal(openShop(g),true);assert.equal(g.phase,'shop')
   assert.equal(buyUpgrade(g,'weapon'),true);assert.equal(g.progress.levels.weapon,1);assert.equal(g.progress.coins,coins+meat*4-24)
@@ -59,7 +59,7 @@ test('first hunt yields meat and quest gold; trading earns coins and permits a r
 test('full bags retain uncollected meat, nearby drops merge, and selling frees capacity',()=>{
   const g=live();g.progress.levels.weapon=8;g.progress.bag=capacity(g.progress);g.x=-4;g.z=-5;run(g,3)
   assert.equal(g.progress.bag,capacity(g.progress));assert.ok(g.drops.length>0)
-  const pile=g.drops[0],b=g.bears.find(b=>b.mode==='dead');b.mode='idle';b.hp=1;b.x=pile.x;b.z=pile.z;g.attackIn=0;run(g,1.1)
+  const pile=g.drops[0],b=g.bears.find(b=>b.mode==='dead');b.mode='idle';b.hp=1;b.x=pile.x;b.z=pile.z;g.attackIn=0;run(g,1.6)
   assert.equal(g.drops.length,1);assert.ok(pile.count>=16)
   g.progress.bag=0;g.x=pile.x;g.z=pile.z;step(g,STEP);assert.equal(g.progress.bag,capacity(g.progress));assert.ok(g.drops[0].count>0)
 })
@@ -95,11 +95,11 @@ test('failed hunts rescue the player, lose only a quarter of carried meat, and c
   assert.equal(g.phase,'rescue');assert.equal(g.progress.bag,9);run(g,2);assert.equal(g.phase,'playing');assert.equal(g.hp,100);assert.equal(g.z,7)
   g.hp=70;run(g,2);assert.equal(g.hp,100)
 })
-test('rifles fire visible traces and bears respawn only after the hunter leaves',()=>{
-  const g=live();g.progress.levels.weapon=3;g.x=-4;g.z=-3;run(g,.15);assert.equal(g.traces.length,1)
-  run(g,3);const b=g.bears.find(b=>b.mode==='dead');assert.ok(b);g.x=b.x;g.z=b.z;run(g,16);assert.equal(b.mode,'dead')
-  recall(g);run(g,1);assert.notEqual(b.mode,'dead');assert.equal(b.hp,b.maxHp)
+test('every upgrade retains melee axe range and bears respawn only after the hunter leaves',()=>{
+  for(const level of [0,3,8]){const g=live();g.progress.levels.weapon=level;g.bears=g.bears.slice(0,1);g.x=-4;g.z=-1;g.bears[0].x=-4;g.bears[0].z=-6;run(g,.5);assert.equal(g.pendingHit,null);assert.equal(g.shotSerial,0);assert.ok(!('traces' in g));assert.ok(weaponName(g.progress).length>0)}
+  const g=live();g.progress.levels.weapon=8;g.x=-4;g.z=-5;run(g,2);const b=g.bears.find(b=>b.mode==='dead');assert.ok(b);g.x=b.x;g.z=b.z;run(g,16);assert.equal(b.mode,'dead');recall(g);run(g,1);assert.notEqual(b.mode,'dead');assert.equal(b.hp,b.maxHp)
 })
+
 test('saves roundtrip and reject corrupt, non-integer and out-of-range fields',()=>{
   const p=freshProgress();p.coins=400;p.zone=2;p.levels.weapon=4;p.bag=10;p.sound=true
   assert.deepEqual(restoreProgress(JSON.stringify(p)),p)
@@ -125,7 +125,8 @@ test('a fresh expedition can fund all four regions and complete all ten objectiv
       g.phase='playing';mode='hunt'
     }
     if(mode==='hunt'&&(p.bag>=capacity(p)||g.hp<30)){if(recall(g))mode='sell';else walk({x:0,z:7});continue}
-    if(mode==='sell'){walk(SELL);if(distance(g,SELL)<2.8&&p.bag===0)mode='shop';continue}
+    if(mode==='sell'){walk(SELL);if(distance(g,SELL)<2.8&&p.bag===0)mode='collect';continue}
+    if(mode==='collect'){walk(CASH_DESK);if(distance(g,CASH_DESK)<1.2&&p.marketStock===0&&p.marketCash===0)mode='shop';continue}
     if(mode==='shop'){walk(SHOP);if(distance(g,SHOP)<2.8)openShop(g);continue}
     const drop=g.drops.filter(d=>d.count>0).sort((a,b)=>distance(g,a)-distance(g,b))[0]
     const bear=g.bears.filter(b=>b.hp>0).sort((a,b)=>distance(g,a)-distance(g,b))[0]
@@ -143,11 +144,20 @@ test('melee damage waits for impact; death precedes collectible meat and pickup 
   const events=structuredClone(g.transfers),time=g.time;g.phase='paused';run(g,5);assert.deepEqual(g.transfers,events);assert.equal(g.time,time)
   g.phase='playing';run(g,2);assert.equal(g.progress.bag,8);assert.equal(g.transfers.length,0)
 })
-test('sale sends meat out before cash arrives without deferring or duplicating earned money',()=>{
-  const g=live();g.progress.bag=1;g.progress.quest=10;g.bears=[];Object.assign(g,SELL);step(g,STEP)
-  assert.equal(g.progress.bag,0);assert.equal(g.progress.coins,4);assert.equal(g.progress.sold,1)
-  const sale=g.transfers.find(t=>t.kind==='sale'),cash=g.transfers.find(t=>t.kind==='cash');assert.ok(sale&&cash)
-  assert.equal(cash.start,sale.start+transferDuration('sale'));assert.equal(cash.amount,4)
-  run(g,2);assert.equal(g.transfers.length,0);assert.equal(g.progress.coins,4)
-  const restored=createState(restoreProgress(JSON.stringify(g.progress)));assert.equal(restored.progress.coins,4);assert.equal(restored.transfers.length,0)
+test('customers buy delivered meat, leave with parcels and pay a persistent pile before collection',()=>{
+  const g=live();g.progress.bag=6;g.progress.quest=10;g.bears=[];Object.assign(g,SELL);step(g,STEP)
+  assert.equal(g.progress.marketStock,1);assert.equal(g.progress.coins,0);assert.equal(g.progress.sold,0);run(g,.2);assert.equal(g.progress.sold,0)
+  run(g,8);assert.equal(g.progress.bag,0);assert.equal(g.progress.marketStock,0);assert.equal(g.progress.sold,6);assert.equal(g.progress.marketCash,24);assert.equal(g.progress.coins,0)
+  assert.equal(g.customers.filter(c=>c.mode!=='leaving').length,4);assert.ok(g.nextCustomerId>4)
+  const restored=createState(restoreProgress(JSON.stringify(g.progress)),'playing');Object.assign(restored,CASH_DESK);step(restored,STEP)
+  assert.equal(restored.progress.coins,24);assert.equal(restored.progress.marketCash,0);run(restored,2);assert.equal(restored.progress.coins,24);assert.equal(restored.progress.sold,6)
+})
+test('market stock and reserved payments survive reload; empty stock cannot pay twice and pause freezes the queue',()=>{
+  const g=live();g.progress.marketStock=12;g.progress.quest=10;g.bears=[];step(g,STEP)
+  assert.equal(g.progress.marketStock,9);assert.equal(g.progress.sold,3);assert.equal(g.progress.marketCash,12);assert.equal(g.progress.coins,0)
+  assert.ok(g.transfers.some(t=>t.kind==='order'));assert.ok(g.transfers.some(t=>t.kind==='payment'))
+  g.phase='paused';const snapshot=structuredClone(g);run(g,5);assert.deepEqual(g,snapshot)
+  const restored=createState(restoreProgress(JSON.stringify(g.progress)),'playing');restored.bears=[];run(restored,15)
+  assert.equal(restored.progress.sold,12);assert.equal(restored.progress.marketCash,48);assert.equal(restored.progress.marketStock,0);run(restored,30);assert.equal(restored.progress.marketCash,48);assert.ok(restored.customers.length<=8)
+  Object.assign(restored,CASH_DESK);run(restored,1);assert.equal(restored.progress.coins,48);assert.equal(restored.progress.marketCash,0)
 })

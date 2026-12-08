@@ -23,7 +23,7 @@ export function createBear(asset:GLTF,height:number){
     const next=dead?'Death':b.mode==='warn'?'Roar':b.mode==='walk'?'Walk':'Idle'
     if(active!==next){
       const previous=actions[active],action=actions[next];action.reset().setEffectiveWeight(1).setLoop(dead?THREE.LoopOnce:THREE.LoopRepeat,dead?1:Infinity);action.clampWhenFinished=dead;action.play()
-      if(previous){previous.fadeOut(.16);action.fadeIn(.16)}
+      if(previous){if(dead)previous.paused=true;previous.fadeOut(dead?.28:.16);action.fadeIn(dead?.28:.16)}
       active=next
     }
     if(dead)actions.Death.time=Math.max(0,Math.min(actions.Death.getClip().duration,age)-dt)

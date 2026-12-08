@@ -45,7 +45,7 @@ test('bear asset death blends from walking, stays grounded, settles and holds it
     const entryJump=Math.max(...first.map((p,i)=>p.distanceTo(before[i]))),floors=[],heights=[];let previous=first,maxJump=0
     for(let i=1;i<=96;i++){b.timer=14-i/60;actor.update(b,1/60);const now=vertices();if(i>12)floors.push(Math.min(...now.map(p=>p.y)));heights.push(Math.max(...now.map(p=>p.y)));for(let j=0;j<now.length;j++)maxJump=Math.max(maxJump,now[j].distanceTo(previous[j]));previous=now}
     const resting=vertices().map(p=>p.toArray());actor.update(b,0);const paused=vertices().map(p=>p.toArray())
-    b.timer=12;actor.update(b,.1);const fade=meshes[0].material.opacity;b.timer=11.6;actor.update(b,.1);const visible=actor.root.visible
+    b.timer=11.65;actor.update(b,.1);const fade=meshes[0].material.opacity;b.timer=11.2;actor.update(b,.1);const visible=actor.root.visible
     actor.dispose();return {entryJump,maxJump,floors,heights,resting,paused,fade,visible,clips:asset.animations.map(c=>c.name)}
   })
   assert.ok(result.clips.includes('Death'));assert.ok(result.entryJump<.001,'death starts from the currently displayed gait pose')
@@ -82,7 +82,7 @@ test('reduced motion keeps authored walking and attacks deforming the visible ch
     const vertices=()=>meshes.flatMap(mesh=>{mesh.skeleton.update();return Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>actor.root.worldToLocal(mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)))})
     const initial=vertices(),ids=initial.flatMap((p,i)=>p.y<1?[i]:[]),legs=[],hands=[];let deformation=0
     for(let i=0;i<100;i++){
-      g.z+=2/60;g.moving=true;g.swing=i>=50?Math.max(0,engine.attackDuration(false)-(i-50)/60):0;if(i===50)g.attackSerial++
+      g.z+=2/60;g.moving=true;g.swing=i>=50?Math.max(0,engine.attackDuration()-(i-50)/60):0;if(i===50)g.attackSerial++
       actor.update(g,1/60,true);legs.push(local(left).z-local(right).z);hands.push(local(hand).toArray())
       const current=vertices();for(const id of ids)deformation=Math.max(deformation,initial[id].distanceTo(current[id]))
     }
@@ -104,7 +104,8 @@ test('home card opens a real 3D outpost; responsive menu and HUD fit desktop and
 test('real inputs complete a hunt, collect meat, sell it, buy equipment and persist the upgrade',async()=>{
   await goto();await start();await move('a',750);await move('w',2200);await page.clock.runFor(4500)
   assert.ok(Number(await stat('kills'))>=1);assert.ok(Number(await stat('bag'))>0);await shot('first-hunt')
-  await page.getByRole('button',{name:'캠프로 귀환',exact:true}).click();await page.clock.runFor(200);await move('a',1000);await page.clock.runFor(2000)
+  await page.getByRole('button',{name:'캠프로 귀환',exact:true}).click();await page.clock.runFor(200);await move('a',1000);await page.clock.runFor(7000)
+  assert.ok(Number(await stat('market-cash'))>0);await shot('market-cash-ready');await move('d',450);await move('s',650);await page.clock.runFor(800)
   assert.equal(Number(await stat('bag')),0);assert.ok(Number(await stat('coins'))>=44);await shot('traded')
   await move('d',1800);assert.equal(await stat('phase'),'playing');await page.keyboard.press('e');assert.equal(await stat('phase'),'shop');await shot('shop-desktop')
   await page.getByRole('button',{name:'무기 강화 24 골드',exact:true}).click();assert.equal(Number(await stat('weapon')),1)
@@ -123,7 +124,7 @@ test('advanced saved progression unlocks all regions and keeps the shop usable o
   await goto();await start();await move('d',650);await page.getByRole('button',{name:'장비 강화 E',exact:true}).click();assert.equal(await stat('phase'),'shop')
   for(let n=1;n<4;n++){await page.getByRole('button',{name:/G · 사냥터 개척/}).click();assert.equal(Number(await stat('zone')),n)}
   await page.setViewportSize({width:320,height:844});await page.clock.runFor(150);await shot('shop-mobile');assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false)
-  await page.getByRole('button',{name:'상점 닫기'}).click();await move('a',650);await move('w',5500);await shot('glacier-rifle');assert.ok(Number(await stat('z'))<-24)
+  await page.getByRole('button',{name:'상점 닫기'}).click();await move('a',650);await move('w',5500);await shot('glacier-axe');assert.ok(Number(await stat('z'))<-24);assert.equal(await stat('weapon-kind'),'axe')
 })
 test('asset failure is recoverable and unavailable storage does not stop a hunt',async()=>{
   await page.route('**/*.glb',route=>route.abort());await page.goto(`${base}/#/game/snowhunter`);await page.getByRole('button',{name:'다시 시도'}).waitFor();assert.equal(await page.getByRole('button',{name:'사냥 시작',exact:true}).isDisabled(),true)
@@ -145,11 +146,16 @@ test('animation frames show authored attacks, a falling bear, arcing meat, cash 
   await page.evaluate(()=>animationFixture.advance(.05));assert.equal(await read('hunter-clip'),'1H_Melee_Attack_Chop')
   await page.evaluate(()=>animationFixture.advance(.13));await shot('animation-axe-windup')
   await page.evaluate(()=>animationFixture.advance(.4));assert.equal(await read('dying-bears'),'1');await shot('animation-bear-fall')
-  await page.evaluate(()=>animationFixture.advance(.8));assert.ok(Number(await read('flying-meat'))>0);await shot('animation-meat-flight')
-  await page.evaluate(()=>animationFixture.advance(1.5));assert.equal(await read('flying-meat'),'0');assert.equal(await read('cargo'),'8');assert.equal(await read('dying-bears'),'0')
-  await page.evaluate(()=>{const f=animationFixture;Object.assign(f.g,f.engine.SELL);f.advance(.55)})
+  await page.evaluate(()=>animationFixture.advance(.3));await shot('animation-bear-shoulder')
+  await page.evaluate(()=>animationFixture.advance(.5));assert.ok(Number(await read('flying-meat'))>0);await shot('animation-meat-flight')
+  await page.evaluate(()=>animationFixture.advance(.55));await shot('animation-bear-resting')
+  await page.evaluate(()=>animationFixture.advance(1.25));assert.equal(await read('flying-meat'),'0');assert.equal(await read('cargo'),'8');assert.equal(await read('dying-bears'),'0')
+  await page.evaluate(()=>{const f=animationFixture;Object.assign(f.g,f.engine.SELL);f.advance(1.1)})
   assert.ok(Number(await read('flying-cash'))>0);assert.ok(Number(await read('flying-meat'))>0);await shot('animation-sale')
-  await page.evaluate(()=>animationFixture.advance(2));assert.equal(await read('cargo'),'0');assert.equal(await read('cash-bundles'),'11');assert.equal(await read('flying-cash'),'0')
+  await page.evaluate(()=>animationFixture.advance(1));assert.ok(Number(await read('leaving-customers'))>0);await shot('market-customer-parcel')
+  await page.evaluate(()=>animationFixture.advance(6));assert.equal(await read('cargo'),'0');assert.equal(await read('cash-bundles'),'3');assert.equal(await read('till-bundles'),'8');assert.equal(await read('market-stock'),'0');await shot('market-payment-stack')
+  await page.evaluate(()=>{const f=animationFixture;Object.assign(f.g,f.engine.CASH_DESK);f.advance(1)})
+  assert.equal(await read('cash-bundles'),'11');assert.equal(await read('till-bundles'),'0');assert.equal(await read('flying-cash'),'0')
   const before=Number(await read('cash-x'));await page.evaluate(()=>animationFixture.advance(.8,1,0));assert.ok(Number(await read('cash-x'))>before+1);await shot('animation-cash-carried')
   await page.evaluate(()=>{const f=animationFixture;Object.assign(f.g,f.engine.SHOP);f.g.phase='shop';f.engine.buyUpgrade(f.g,'weapon');f.view.render(f.g)})
   assert.equal(await read('cash-bundles'),'5')
@@ -157,7 +163,7 @@ test('animation frames show authored attacks, a falling bear, arcing meat, cash 
   assert.equal(await read('cash-bundles'),'5');await page.evaluate(()=>animationFixture.view.dispose())
 })
 
-test('the imported skeleton moves its limbs and the rifle points toward the aimed target',async()=>{
+test('the imported skeleton moves its limbs and higher upgrades retain the authored axe swing',async()=>{
   await page.goto(base)
   const result=await page.evaluate(async()=>{
     const [THREE,{GLTFLoader},{createHunter},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/src/pages/SnowHunterGame/hunter.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
@@ -166,10 +172,9 @@ test('the imported skeleton moves its limbs and the rifle points toward the aime
     const hand=()=>{let hand;actor.root.traverse(o=>{if(o.name.replace(/[_.]/g,'')==='handslotr')hand=o});return hand.getWorldPosition(new THREE.Vector3()).toArray()}
     actor.update(g,0,false);g.moving=true;g.z+=.53;actor.update(g,.1,false);const first=hand();g.z+=1.59;actor.update(g,.3,false);const second=hand()
     g.moving=false;g.progress.levels.weapon=3;g.target=1;g.bears=[{...g.bears[0],id:1,x:g.x,z:g.z+5}];actor.update(g,.2,false);actor.update(g,.3,false)
-    const rifle=actor.root.getObjectByName('hunter-rifle'),q=rifle.getWorldQuaternion(new THREE.Quaternion()),barrel=new THREE.Vector3(1,0,0).applyQuaternion(q).toArray()
-    actor.update(g,.2,true);const still=hand();actor.update(g,0,true);const stillAgain=hand();actor.dispose();return {first,second,barrel,still,stillAgain}
+    const rifle=!!actor.root.getObjectByName('hunter-rifle');g.progress.levels.weapon=8;g.attackSerial++;g.swing=.5;const clip=actor.update(g,.2,true),swing=hand();g.swing=.25;actor.update(g,.25,true);const still=hand();actor.update(g,0,true);const stillAgain=hand();actor.dispose();return {first,second,rifle,clip,swing,still,stillAgain}
   })
-  assert.notDeepEqual(result.first,result.second);assert.ok(result.barrel[2]>.7,JSON.stringify(result.barrel));assert.deepEqual(result.still,result.stillAgain)
+  assert.notDeepEqual(result.first,result.second);assert.equal(result.rifle,false);assert.equal(result.clip,'1H_Melee_Attack_Chop');assert.notDeepEqual(result.swing,result.still);assert.deepEqual(result.still,result.stillAgain)
 })
 
 test('locomotion continues under attacks, conserves pose weights and turns without a snap',async()=>{
@@ -181,8 +186,8 @@ test('locomotion continues under attacks, conserves pose weights and turns witho
     const pose=(actor,name)=>{let bone;actor.root.traverse(o=>{if(o.name.replace(/[_.]/g,'')===name)bone=o});return bone.getWorldPosition(new THREE.Vector3()).sub(actor.root.position)}
     const tick=()=>{g.z+=5.3/60;control.z=g.z;g.moving=control.moving=true;a.update(g,1/60,false);b.update(control,1/60,false)}
     for(let i=0;i<60;i++)tick()
-    const feet=[],hands=[],weights=[],phases=[];g.attackSerial++;g.swing=engine.attackDuration(false)
-    for(let i=0;i<41;i++){g.swing=Math.max(0,engine.attackDuration(false)-i/60);tick();feet.push(pose(a,'footl').distanceTo(pose(b,'footl')));hands.push(pose(a,'handslotr').distanceTo(pose(b,'handslotr')));weights.push([a.diagnostics.lowerWeight,a.diagnostics.upperWeight]);phases.push(a.diagnostics.gaitPhase)}
+    const feet=[],hands=[],weights=[],phases=[];g.attackSerial++;g.swing=engine.attackDuration()
+    for(let i=0;i<41;i++){g.swing=Math.max(0,engine.attackDuration()-i/60);tick();feet.push(pose(a,'footl').distanceTo(pose(b,'footl')));hands.push(pose(a,'handslotr').distanceTo(pose(b,'handslotr')));weights.push([a.diagnostics.lowerWeight,a.diagnostics.upperWeight]);phases.push(a.diagnostics.gaitPhase)}
     g.swing=0;let maxTurn=0,previous=a.root.rotation.y
     for(let i=0;i<45;i++){g.z-=5.3/60;a.update(g,1/60,false);const difference=Math.atan2(Math.sin(a.root.rotation.y-previous),Math.cos(a.root.rotation.y-previous));maxTurn=Math.max(maxTurn,Math.abs(difference));previous=a.root.rotation.y}
     const paused=pose(a,'handslotr').toArray(),phase=a.diagnostics.gaitPhase;a.update(g,0,false);const pausedAgain=pose(a,'handslotr').toArray(),phaseAgain=a.diagnostics.gaitPhase
@@ -231,7 +236,7 @@ test('actual rig keeps moving between physics ticks and finishes a swing toward 
     let hand;actor.root.traverse(o=>{if(o.name==='handslotr')hand=o})
     for(let i=0;i<432;i++){
       acc+=1/144
-      while(acc>=engine.STEP){view.beforeStep(g);g.time+=engine.STEP;g.z+=5.3*engine.STEP;g.moving=true;g.swing=Math.max(0,g.swing-engine.STEP);if(g.time>.6&&g.attackSerial===0){g.attackSerial++;g.swing=engine.attackDuration(false)}acc-=engine.STEP}
+      while(acc>=engine.STEP){view.beforeStep(g);g.time+=engine.STEP;g.z+=5.3*engine.STEP;g.moving=true;g.swing=Math.max(0,g.swing-engine.STEP);if(g.time>.6&&g.attackSerial===0){g.attackSerial++;g.swing=engine.attackDuration()}acc-=engine.STEP}
       const shown=view.sample(g,acc/engine.STEP);actor.update(shown,shown.time-lastTime,false);lastTime=shown.time
       const position=hand.getWorldPosition(new THREE.Vector3()).sub(actor.root.position)
       if(i>20){if(Math.abs(actor.root.position.z-lastZ)<1e-8)stalls++;if(lastHand.distanceTo(position)<1e-8)poseStalls++;maxGap=Math.max(maxGap,actor.root.position.z-lastZ)}

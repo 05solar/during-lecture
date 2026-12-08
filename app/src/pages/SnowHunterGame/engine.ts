@@ -1,20 +1,22 @@
 // Snow Hunter rules: free movement, hunting, collection, trading and persistent progression.
 export type Upgrade = 'weapon' | 'pack' | 'boots' | 'trade'
 export type Phase = 'ready' | 'playing' | 'paused' | 'shop' | 'rescue'
-export type Progress = { version:1; coins:number; bag:number; levels:Record<Upgrade,number>; zone:number; kills:number; sold:number; earned:number; quest:number; sound:boolean }
+export type Progress = { version:1; coins:number; bag:number; marketStock:number; marketCash:number; levels:Record<Upgrade,number>; zone:number; kills:number; sold:number; earned:number; quest:number; sound:boolean }
 export type Bear = { id:number; tier:number; x:number; z:number; homeX:number; homeZ:number; hp:number; maxHp:number; yaw:number; mode:'idle'|'walk'|'warn'|'dead'; timer:number; hit:number; elite:boolean }
 export type Drop = { id:number; x:number; z:number; count:number; readyAt:number }
-export type Transfer = { id:number; kind:'pickup'|'sale'|'cash'; x:number; z:number; start:number; slot:number; amount:number }
-export type Trace = { x:number; z:number; tx:number; tz:number; life:number }
+export type Transfer = { id:number; kind:'pickup'|'sale'|'cash'|'order'|'payment'; x:number; z:number; start:number; slot:number; amount:number; customerId?:number }
+export type Customer = { id:number; x:number; z:number; yaw:number; mode:'queue'|'receiving'|'leaving'; timer:number; meat:number }
 export type Effect = { x:number; z:number; life:number; kind:'snow'|'coin'|'pickup' }
-export type State = { phase:Phase; progress:Progress; time:number; x:number; z:number; yaw:number; hp:number; moving:boolean; attackIn:number; swing:number; attackSerial:number; pendingHit:{target:number;at:number;rifle:boolean}|null; target:number; invincible:number; recallIn:number; rescueIn:number; sellIn:number; shopLatch:boolean; bears:Bear[]; drops:Drop[]; transfers:Transfer[]; traces:Trace[]; effects:Effect[]; nextId:number; notice:string; noticeTime:number; revision:number; shotSerial:number; sellSerial:number; hitSerial:number }
-export const transferDuration = (kind:Transfer['kind']) => kind==='sale'?.4:kind==='cash'?.65:.7
-export const attackDuration = (rifle:boolean) => rifle?.32:.68
-export const attackImpact = (rifle:boolean) => rifle?.1:.4
+export type State = { phase:Phase; progress:Progress; time:number; x:number; z:number; yaw:number; hp:number; moving:boolean; attackIn:number; swing:number; attackSerial:number; pendingHit:{target:number;at:number}|null; target:number; invincible:number; recallIn:number; rescueIn:number; sellIn:number; shopLatch:boolean; bears:Bear[]; drops:Drop[]; transfers:Transfer[]; effects:Effect[]; customers:Customer[]; nextCustomerId:number; nextId:number; notice:string; noticeTime:number; revision:number; shotSerial:number; sellSerial:number; hitSerial:number }
+export const transferDuration = (kind:Transfer['kind']) => kind==='sale'||kind==='order'?.4:kind==='cash'?.65:kind==='payment'?.5:.7
+export const attackDuration = () => .68
+export const attackImpact = () => .4
 export const SAVE_KEY = 'minigame-arcade:snowhunter:v1'
 export const STEP = 1/60
 export const BEAR_LOOT_DELAY = .9
 export const SELL = {x:-6,z:8}, SHOP = {x:6,z:8}, CAMP = {x:0,z:7}
+export const CASH_DESK = {x:-3,z:10.5}
+export const queueSlot = (index:number) => ({x:-8.6-index*2.05,z:7.8-index*.3})
 export const ZONES = [
   {name:'눈빛 초원',subtitle:'FROST MEADOW',price:0,weapon:0,color:'#dce9e9'},
   {name:'푸른 빙하',subtitle:'BLUE GLACIER',price:140,weapon:1,color:'#cbe3e9'},
@@ -25,12 +27,12 @@ export const UPGRADES: {id:Upgrade;name:string;max:number;base:number}[] = [
   {id:'weapon',name:'무기',max:8,base:24},{id:'pack',name:'가방',max:10,base:20},
   {id:'boots',name:'이동 속도',max:8,base:28},{id:'trade',name:'판매 단가',max:8,base:36},
 ]
-export const freshProgress = ():Progress => ({version:1,coins:0,bag:0,levels:{weapon:0,pack:0,boots:0,trade:0},zone:0,kills:0,sold:0,earned:0,quest:0,sound:false})
+export const freshProgress = ():Progress => ({version:1,coins:0,bag:0,marketStock:0,marketCash:0,levels:{weapon:0,pack:0,boots:0,trade:0},zone:0,kills:0,sold:0,earned:0,quest:0,sound:false})
 export const capacity = (p:Progress) => 12+p.levels.pack*6
 export const damage = (p:Progress) => 9+p.levels.weapon*6+Math.floor(p.levels.weapon**2*1.5)
 export const speed = (p:Progress) => 5.3+p.levels.boots*.45
 export const meatPrice = (p:Progress) => 4+p.levels.trade
-export const weaponName = (p:Progress) => p.levels.weapon>=6?'자동 소총':p.levels.weapon>=3?'사냥 소총':p.levels.weapon>=1?'강철 도끼':'손도끼'
+export const weaponName = (p:Progress) => p.levels.weapon>=6?'빙하 도끼':p.levels.weapon>=3?'강철 전투도끼':p.levels.weapon>=1?'강철 도끼':'손도끼'
 export const upgradeCost = (p:Progress,id:Upgrade) => Math.round(UPGRADES.find(u=>u.id===id)!.base*1.72**p.levels[id])
 export const zoneAt = (z:number) => Math.max(0,Math.min(3,Math.floor((-z-2)/22)))
 export const distance = (a:{x:number;z:number},b:{x:number;z:number}) => Math.hypot(a.x-b.x,a.z-b.z)
@@ -41,7 +43,7 @@ export const QUESTS = [
   {title:'무기 2단계 강화',target:2,reward:50,value:(p:Progress)=>p.levels.weapon},
   {title:'푸른 빙하 개척',target:1,reward:80,value:(p:Progress)=>p.zone},
   {title:'고기 80개 판매',target:80,reward:120,value:(p:Progress)=>p.sold},
-  {title:'사냥 소총 제작',target:3,reward:150,value:(p:Progress)=>p.levels.weapon},
+  {title:'강철 전투도끼 제작',target:3,reward:150,value:(p:Progress)=>p.levels.weapon},
   {title:'바람 협곡 개척',target:2,reward:220,value:(p:Progress)=>p.zone},
   {title:'곰 40마리 사냥',target:40,reward:300,value:(p:Progress)=>p.kills},
   {title:'오로라 고원 개척',target:3,reward:500,value:(p:Progress)=>p.zone},
@@ -52,7 +54,7 @@ export function restoreProgress(raw:string|null):Progress {
   try {
     const v=JSON.parse(raw??'null'); if(!v||v.version!==1)return p
     const integer=(n:unknown,max:number)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0&&n<=max
-    for(const key of ['coins','kills','sold','earned'] as const)if(integer(v[key],1e12))p[key]=v[key]
+    for(const key of ['coins','kills','sold','earned','marketStock','marketCash'] as const)if(integer(v[key],1e12))p[key]=v[key]
     for(const u of UPGRADES)if(integer(v.levels?.[u.id],u.max))p.levels[u.id]=v.levels[u.id]
     if(integer(v.zone,3))p.zone=v.zone
     if(integer(v.quest,QUESTS.length))p.quest=v.quest
@@ -69,12 +71,36 @@ function spawnZone(g:State,tier:number) {
     g.bears.push({id:g.nextId++,tier,x,z:z-tier*22,homeX:x,homeZ:z-tier*22,hp:maxHp,maxHp,yaw:Math.PI,mode:'idle',timer:i*.6,hit:0,elite})})
 }
 export function createState(progress=freshProgress(),phase:Phase='ready'):State {
-  const g:State={phase,progress:structuredClone(progress),time:0,...CAMP,yaw:Math.PI,hp:100,moving:false,attackIn:0,swing:0,attackSerial:0,pendingHit:null,target:-1,invincible:0,recallIn:0,rescueIn:0,sellIn:0,shopLatch:false,bears:[],drops:[],transfers:[],traces:[],effects:[],nextId:1,notice:'',noticeTime:0,revision:0,shotSerial:0,sellSerial:0,hitSerial:0}
+  const g:State={phase,progress:structuredClone(progress),time:0,...CAMP,yaw:Math.PI,hp:100,moving:false,attackIn:0,swing:0,attackSerial:0,pendingHit:null,target:-1,invincible:0,recallIn:0,rescueIn:0,sellIn:0,shopLatch:false,bears:[],drops:[],transfers:[],effects:[],customers:Array.from({length:4},(_,id)=>({id,...queueSlot(id),yaw:0,mode:'queue',timer:0,meat:0})),nextCustomerId:4,nextId:1,notice:'',noticeTime:0,revision:0,shotSerial:0,sellSerial:0,hitSerial:0}
   for(let tier=0;tier<=progress.zone;tier++)spawnZone(g,tier)
   return g
 }
 function tell(g:State,text:string){g.notice=text;g.noticeTime=2.5}
 function checkQuests(g:State){let q=QUESTS[g.progress.quest];while(q&&q.value(g.progress)>=q.target){g.progress.coins+=q.reward;g.progress.earned+=q.reward;g.progress.quest++;g.revision++;tell(g,`${q.title} +${q.reward}G`);q=QUESTS[g.progress.quest]}}
+function updateMarket(g:State,dt:number){
+  const waiting=g.customers.filter(c=>c.mode!=='leaving')
+  for(const c of g.customers){
+    c.timer=Math.max(0,c.timer-dt)
+    if(c.mode==='receiving'){if(c.timer<=0)c.mode='leaving';else continue}
+    const destination=c.mode==='leaving'?(c.z<12?{x:-10,z:13}:{x:-20,z:13}):queueSlot(waiting.indexOf(c))
+    const dx=destination.x-c.x,dz=destination.z-c.z,d=Math.hypot(dx,dz),travel=Math.min(d,dt*2.8)
+    if(d>.03){c.x+=dx/d*travel;c.z+=dz/d*travel;c.yaw=Math.atan2(dx,dz)}
+    else if(c.mode==='queue')c.yaw=Math.atan2(SELL.x-c.x,10.2-c.z)
+  }
+  g.customers=g.customers.filter(c=>c.mode!=='leaving'||c.x>-19.5)
+  const head=waiting[0],pending=g.transfers.filter(t=>t.kind==='sale').reduce((n,t)=>n+t.amount,0)
+  if(head?.mode==='queue'&&distance(head,queueSlot(0))<.1&&g.progress.marketStock>pending){
+    const amount=Math.min(3,g.progress.marketStock-pending),value=amount*meatPrice(g.progress)
+    g.progress.marketStock-=amount;g.progress.marketCash+=value;g.progress.sold+=amount;g.progress.earned+=value;g.sellSerial++;g.revision++
+    head.mode='receiving';head.timer=.95;head.meat=amount
+    g.transfers.push({id:g.nextId++,kind:'order',x:SELL.x,z:10.1,start:g.time,slot:0,amount,customerId:head.id},{id:g.nextId++,kind:'payment',x:head.x,z:head.z,start:g.time+.4,slot:0,amount:value,customerId:head.id});checkQuests(g)
+  }
+  if(g.customers.filter(c=>c.mode!=='leaving').length<4)g.customers.push({id:g.nextCustomerId++,x:-18,z:6.4,yaw:Math.PI/2,mode:'queue',timer:0,meat:0})
+  if(distance(g,CASH_DESK)<1.35&&g.progress.marketCash>0){
+    const inFlight=g.transfers.filter(t=>t.kind==='payment').reduce((n,t)=>n+t.amount,0),amount=Math.max(0,g.progress.marketCash-inFlight)
+    if(amount){g.progress.marketCash-=amount;g.progress.coins+=amount;g.revision++;g.transfers.push({id:g.nextId++,kind:'cash',...CASH_DESK,start:g.time,slot:0,amount})}
+  }
+}
 export function buyUpgrade(g:State,id:Upgrade):boolean {
   if(g.phase!=='shop'||!nearShop(g))return false
   const u=UPGRADES.find(u=>u.id===id);if(!u||g.progress.levels[id]>=u.max)return false
@@ -93,8 +119,9 @@ export function step(g:State,dt:number,mx=0,mz=0):void {
   if(!['playing','rescue'].includes(g.phase)||!Number.isFinite(dt)||dt<=0)return
   dt=Math.min(dt,.05);g.time+=dt;g.noticeTime=Math.max(0,g.noticeTime-dt);g.recallIn=Math.max(0,g.recallIn-dt)
   g.swing=Math.max(0,g.swing-dt);g.invincible=Math.max(0,g.invincible-dt)
-  g.traces=g.traces.filter(t=>(t.life-=dt)>0);g.effects=g.effects.filter(e=>(e.life-=dt)>0)
+  g.effects=g.effects.filter(e=>(e.life-=dt)>0)
   g.transfers=g.transfers.filter(t=>g.time<t.start+transferDuration(t.kind))
+  updateMarket(g,dt)
   if(g.phase==='rescue'){g.rescueIn-=dt;if(g.rescueIn<=0){g.x=0;g.z=7;g.hp=100;g.invincible=2;g.phase='playing';g.shopLatch=false}return}
   mx=Number.isFinite(mx)?mx:0;mz=Number.isFinite(mz)?mz:0
   const length=Math.hypot(mx,mz),factor=length>1?1/length:1
@@ -105,16 +132,15 @@ export function step(g:State,dt:number,mx=0,mz=0):void {
   if(g.z>1)g.hp=Math.min(100,g.hp+18*dt)
   if(!nearShop(g))g.shopLatch=false
   g.sellIn-=dt
-  if(distance(g,SELL)<3&&g.progress.bag>0&&g.sellIn<=0){const value=meatPrice(g.progress);g.progress.bag--;g.progress.coins+=value;g.progress.earned+=value;g.progress.sold++;g.sellIn=.085;g.sellSerial++;g.revision++;
-    g.transfers.push({id:g.nextId++,kind:'sale',x:g.x,z:g.z,start:g.time,slot:g.progress.bag,amount:1},{id:g.nextId++,kind:'cash',x:SELL.x,z:SELL.z,start:g.time+.4,slot:0,amount:value});checkQuests(g)}
+  if(distance(g,SELL)<3&&g.progress.bag>0&&g.sellIn<=0){g.progress.bag--;g.progress.marketStock++;g.sellIn=.085;g.revision++;
+    g.transfers.push({id:g.nextId++,kind:'sale',x:g.x,z:g.z,start:g.time,slot:g.progress.bag,amount:1})}
   g.attackIn-=dt
-  const rifle=g.progress.levels.weapon>=3,range=rifle?7:2.9
+  const range=2.9
   const target=g.bears.filter(b=>b.hp>0&&distance(g,b)<range).sort((a,b)=>distance(g,a)-distance(g,b))[0]
   g.target=target?.id??-1
-  if(target&&g.attackIn<=0&&!g.pendingHit){g.attackIn=rifle?Math.max(.32,.72-g.progress.levels.weapon*.04):Math.max(.72,.78-g.progress.levels.weapon*.03);g.swing=attackDuration(rifle);g.attackSerial++;g.pendingHit={target:target.id,at:g.time+attackImpact(rifle),rifle};g.yaw=Math.atan2(target.x-g.x,target.z-g.z)}
-  if(g.pendingHit&&g.time>=g.pendingHit.at){const hit=g.bears.find(b=>b.id===g.pendingHit!.target&&b.hp>0),firing=g.pendingHit.rifle;g.pendingHit=null
-    if(hit&&distance(g,hit)<(firing?7.5:3.4)){g.shotSerial++;g.yaw=Math.atan2(hit.x-g.x,hit.z-g.z);hit.hp-=damage(g.progress);hit.hit=.18
-      if(firing)g.traces.push({x:g.x,z:g.z,tx:hit.x,tz:hit.z,life:.14})
+  if(target&&g.attackIn<=0&&!g.pendingHit){g.attackIn=Math.max(.7,.78-g.progress.levels.weapon*.015);g.swing=attackDuration();g.attackSerial++;g.pendingHit={target:target.id,at:g.time+attackImpact()};g.yaw=Math.atan2(target.x-g.x,target.z-g.z)}
+  if(g.pendingHit&&g.time>=g.pendingHit.at){const hit=g.bears.find(b=>b.id===g.pendingHit!.target&&b.hp>0);g.pendingHit=null
+    if(hit&&distance(g,hit)<3.4){g.shotSerial++;g.yaw=Math.atan2(hit.x-g.x,hit.z-g.z);hit.hp-=damage(g.progress);hit.hit=.18
       g.effects.push({x:hit.x,z:hit.z,life:.25,kind:'snow'});if(hit.hp<=0)kill(g,hit)
     }
   }

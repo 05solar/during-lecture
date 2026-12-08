@@ -1,4 +1,5 @@
 """Download pinned CC0 KayKit sources and pack only the hunter's required clips."""
+import sys
 import json
 import pathlib
 import struct
@@ -73,7 +74,7 @@ raw = download(PACK + 'Characters/gltf/Rogue.glb')
 length = struct.unpack_from('<I', raw, 12)[0]
 doc = json.loads(raw[20:20 + length])
 binary = raw[28 + length:]
-keep = {'Idle', 'Running_A', 'Walking_A', 'Running_Strafe_Left', 'Running_Strafe_Right', 'Walking_Backwards', '1H_Melee_Attack_Chop', '2H_Ranged_Aiming', '2H_Ranged_Shoot'}
+keep = {'Idle', 'Running_A', 'Walking_A', 'Running_Strafe_Left', 'Running_Strafe_Right', 'Walking_Backwards', '1H_Melee_Attack_Chop', 'PickUp'}
 doc['animations'] = [a for a in doc['animations'] if a['name'] in keep]
 assert {a['name'] for a in doc['animations']} == keep, 'Required authored animation missing'
 for node in doc['nodes']:
@@ -81,14 +82,15 @@ for node in doc['nodes']:
         node.pop('mesh', None)
 compact(doc, binary, 'hunter.glb')
 
-folder = PACK + 'Assets/gltf/'
-doc = json.loads(download(folder + 'axe_1handed.gltf'))
-binary = bytearray(download(folder + doc['buffers'][0]['uri']))
-for image in doc.get('images', []):
-    data = download(folder + image.pop('uri'))
-    binary.extend(b'\0' * (-len(binary) % 4))
-    image.update(bufferView=len(doc['bufferViews']), mimeType='image/png')
-    doc['bufferViews'].append({'buffer': 0, 'byteOffset': len(binary), 'byteLength': len(data)})
-    binary.extend(data)
-compact(doc, binary, 'hunter-axe.glb')
-(ROOT / 'KayKit-LICENSE.txt').write_bytes(download('LICENSE.txt'))
+if '--hunter-only' not in sys.argv:
+    folder = PACK + 'Assets/gltf/'
+    doc = json.loads(download(folder + 'axe_1handed.gltf'))
+    binary = bytearray(download(folder + doc['buffers'][0]['uri']))
+    for image in doc.get('images', []):
+        data = download(folder + image.pop('uri'))
+        binary.extend(b'\0' * (-len(binary) % 4))
+        image.update(bufferView=len(doc['bufferViews']), mimeType='image/png')
+        doc['bufferViews'].append({'buffer': 0, 'byteOffset': len(binary), 'byteLength': len(data)})
+        binary.extend(data)
+    compact(doc, binary, 'hunter-axe.glb')
+    (ROOT / 'KayKit-LICENSE.txt').write_bytes(download('LICENSE.txt'))

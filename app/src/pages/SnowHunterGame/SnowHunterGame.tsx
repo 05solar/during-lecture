@@ -97,7 +97,7 @@ export default function SnowHunterGame() {
   const detail=(id:Upgrade)=>id==='weapon'?`${weaponName(p)} · 공격 ${damage(p)} → ${damage({...p,levels:{...p.levels,weapon:p.levels.weapon+1}})}`:id==='pack'?`${capacity(p)} → ${capacity(p)+6}개`:id==='boots'?`${speed(p).toFixed(1)} → ${(speed(p)+.45).toFixed(1)} m/s`:`고기 하나 ${meatPrice(p)} → ${meatPrice(p)+1}G`
   return <GamePage gameId="snowhunter" title="설원 사냥꾼" scoreUnit="탐험 기록">
     <section className="snow-hunter">
-      <div className="snow-stage" ref={stage} tabIndex={0} aria-label="설원 사냥터. WASD 또는 방향키로 이동" data-phase={ui.phase} data-x={ui.x.toFixed(2)} data-z={ui.z.toFixed(2)} data-coins={p.coins} data-bag={p.bag} data-kills={p.kills} data-zone={p.zone} data-weapon={p.levels.weapon}>
+      <div className="snow-stage" ref={stage} tabIndex={0} aria-label="설원 사냥터. WASD 또는 방향키로 이동" data-phase={ui.phase} data-x={ui.x.toFixed(2)} data-z={ui.z.toFixed(2)} data-coins={p.coins} data-bag={p.bag} data-kills={p.kills} data-zone={p.zone} data-weapon={p.levels.weapon} data-weapon-kind="axe" data-market-cash={p.marketCash} data-stock={p.marketStock}>
         <div className="snow-viewport" ref={host}
           onPointerDown={e=>{if(game.current!.phase!=='playing'||!loaded||e.button!==0)return;e.preventDefault();stage.current?.focus();e.currentTarget.setPointerCapture(e.pointerId);const i=input.current;i.pointer=e.pointerId;i.ox=e.clientX;i.oy=e.clientY;i.moved=false;i.target=null;const r=e.currentTarget.getBoundingClientRect();setStick({x:e.clientX-r.left,y:e.clientY-r.top,dx:0,dy:0})}}
           onPointerMove={e=>{const i=input.current;if(i.pointer!==e.pointerId)return;const dx=e.clientX-i.ox,dy=e.clientY-i.oy,l=Math.hypot(dx,dy);i.moved||=l>7;const scale=55/Math.max(55,l);i.dx=dx*scale/55;i.dz=dy*scale/55;setStick(s=>s?{...s,dx:dx*scale,dy:dy*scale}:null)}}
@@ -120,17 +120,17 @@ export default function SnowHunterGame() {
           {ui.phase==='ready'?<>
             <span className="snow-eyebrow">SNOWBOUND / HUNT & BUILD</span><h2>설원 사냥꾼</h2><p>사냥하고, 짊어지고, 더 멀리.</p><div className="snow-intro"><Icon name="axe"/><span>곰을 사냥해 고기를 팔고<br/>나만의 장비와 사냥터를 키워보세요.</span></div>
             <button className="snow-primary" disabled={!loaded||!!error} onClick={resume}>{p.kills||p.earned?'탐험 이어하기':'사냥 시작'}</button>
-            <small>WASD / 방향키 · 드래그로 이동<br/>자동 사냥 · 수집 · 판매 / 상점 앞에서 E</small>
+            <small>WASD / 방향키 · 드래그로 이동<br/>고기는 판매대에 · 대금은 옆 돈 더미에서 수거</small>
             {p.kills>0&&<span className="snow-save-note">{ZONES[p.zone].name} · {weaponName(p)} · {p.coins.toLocaleString()}G</span>}
           </>:ui.phase==='shop'?<>
             <div className="snow-panel-head"><div><span className="snow-eyebrow">BASECAMP / EQUIPMENT</span><h2>장비 강화</h2></div><button aria-label="상점 닫기" className="snow-icon-button" onClick={resume}><Icon name="close"/></button></div>
             <div className="snow-shop-balance"><span>보유 골드</span><b><Icon name="coin"/>{p.coins.toLocaleString()} G</b></div>
-            <div className="snow-upgrades">{UPGRADES.map(u=>{const max=p.levels[u.id]>=u.max,cost=upgradeCost(p,u.id);return <div className="snow-upgrade" key={u.id}><div><b>{u.name}<small>Lv. {p.levels[u.id]}</small></b><span>{max?'최고 단계':detail(u.id)}</span>{u.id==='weapon'&&p.levels.weapon<3&&<em>Lv. 3에 사냥 소총 해금</em>}</div><button aria-label={`${u.name} 강화 ${max?'최고 단계':`${cost} 골드`}`} disabled={max||p.coins<cost} onClick={()=>buy(u.id)}>{max?'MAX':`${cost.toLocaleString()} G`}</button></div>})}</div>
+            <div className="snow-upgrades">{UPGRADES.map(u=>{const max=p.levels[u.id]>=u.max,cost=upgradeCost(p,u.id);return <div className="snow-upgrade" key={u.id}><div><b>{u.name}<small>Lv. {p.levels[u.id]}</small></b><span>{max?'최고 단계':detail(u.id)}</span></div><button aria-label={`${u.name} 강화 ${max?'최고 단계':`${cost} 골드`}`} disabled={max||p.coins<cost} onClick={()=>buy(u.id)}>{max?'MAX':`${cost.toLocaleString()} G`}</button></div>})}</div>
             <div className="snow-expansion"><span className="snow-eyebrow">NEXT FRONTIER</span><h3>{next?next.name:'모든 사냥터 개척 완료'}</h3>{next?<><p>더 강한 곰 · 더 많은 고기<br/>무기 Lv. {next.weapon} 이상 필요</p><button className="snow-primary" disabled={p.coins<next.price||p.levels.weapon<next.weapon} onClick={()=>{if(unlockZone(game.current!)){tone('sell');persist();sync()}}}>{next.price.toLocaleString()} G · 사냥터 개척</button></>:<p>북쪽 오로라 고원에서 거대한 곰을 만나보세요.</p>}</div>
           </>:<>
             <span className="snow-eyebrow">TAKE A BREATHER</span><h2>잠시 쉬어가기</h2><p>{weaponName(p)} · 사냥 {p.kills}마리 · 판매 {p.sold}개</p>
             {reset?<><p>현재 골드, 장비, 사냥터를 초기화합니다.<br/>아케이드 최고 기록은 유지됩니다.</p><button className="snow-primary" onClick={()=>{game.current=createState(freshProgress(),'playing');persist();resume()}}>처음부터 시작하기</button><button className="snow-secondary" onClick={()=>setReset(false)}>취소</button></>:<><button className="snow-primary" onClick={resume}>계속 사냥하기</button><button className="snow-secondary" onClick={()=>{game.current!.progress.sound=!p.sound;wakeAudio();persist();sync()}}>효과음 {p.sound?'켜짐':'꺼짐'}</button><button className="snow-secondary" onClick={()=>setReset(true)}>새 탐험</button></>}
-            <p className="snow-guide">이동: WASD / 방향키 / 드래그<br/>공격·수집: 자동 · 휴식: 캠프<br/>판매: 왼쪽 노란 원 · 강화: 오른쪽 파란 원에서 E</p>
+            <p className="snow-guide">이동: WASD / 방향키 / 드래그<br/>도끼 사냥·수집: 자동 · 휴식: 캠프<br/>고기 적재: 왼쪽 판매대 · 대금 수거: 옆 돈 더미<br/>강화: 오른쪽 파란 원에서 E</p>
             <small className="snow-credits">Hunter & axe: <a href="https://kaylousberg.itch.io/kaykit-adventurers" target="_blank" rel="noreferrer">KayKit / Kay Lousberg</a> · CC0<br/>Polar Bear by <a href="https://vinish.dev/free-3d-models/bears#polar-bear" target="_blank" rel="noreferrer">vinish.dev</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a><br/>게임에서 크기·애니메이션 조정, 곰 사망 동작 추가</small>
           </>}
         </div></div>}

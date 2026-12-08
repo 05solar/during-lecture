@@ -5,10 +5,11 @@ import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 import bearUrl from './assets/polar-bear.glb?url'
 import hunterUrl from './assets/hunter.glb?url'
 import axeUrl from './assets/hunter-axe.glb?url'
-import { SELL, SHOP, ZONES, capacity, distance, type State, type Bear } from './engine'
+import { SELL, SHOP, CASH_DESK, ZONES, capacity, distance, type State, type Bear } from './engine'
 import { arc, cashCount, cashSlot, deathPose, flightProgress, meatSlot, smooth } from './animation'
 import { createHunter } from './hunter'
 import { createBear } from './bear'
+import { createMarketView } from './marketView'
 
 export function createScene(host:HTMLElement) {
   const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
@@ -55,10 +56,12 @@ export function createScene(host:HTMLElement) {
     for(const dx of [-1.9,1.9])mesh(scene,cylinder,p.wood,x+dx,1.8,11,.11,3.4,.11)
     const roof=mesh(scene,box,m,x,3.4,10.6,4.7,.22,2.8);roof.rotation.x=.15;const snowRoof=mesh(scene,box,p.snow,x,3.55,10.5,4.75,.12,2.8);stallRoofs.push({x,parts:[roof,snowRoof]})
   }
-  for(let i=0;i<4;i++){mesh(scene,round,p.meat,-7+i*.65,1.55,10.4,.5,.15,.65);mesh(scene,box,p.fat,-7+i*.65,1.64,10.4,.15,.025,.5)}
+  const stock=new THREE.InstancedMesh(round,p.meat,96),stockFat=new THREE.InstancedMesh(box,p.fat,96);stock.castShadow=true;stock.count=stockFat.count=0;scene.add(stock,stockFat)
   mesh(scene,round,p.metal,6,1.65,10.4,1.3,.5,.6);mesh(scene,box,p.wood,7,1.7,10.4,.13,.13,1.1);mesh(scene,round,p.metal,7,1.78,10.85,.6,.25,.3)
   const sellSign=label('고기 판매');sellSign.position.set(-6,4.35,10.5)
   const shopSign=label('장비 강화');shopSign.position.set(6,4.35,10.5)
+  const cashSign=label('대금 받기',2.6);cashSign.position.set(CASH_DESK.x,2.1,CASH_DESK.z)
+  groundRing(CASH_DESK.x,CASH_DESK.z,1.25,p.gold)
   // Cabin, lanterns and a warm fire anchor the safe area.
   mesh(scene,round,p.wood,0,1.7,18,5.2,3.4,3.4);mesh(scene,box,p.woodDark,0,1.2,16.26,1.1,2.4,.12)
   const windowMat=mat('#f4cc80');windowMat.emissive.set('#f4a84e');windowMat.emissiveIntensity=.5
@@ -79,16 +82,17 @@ export function createScene(host:HTMLElement) {
   const carry=new THREE.Group(),money=new THREE.Group();scene.add(carry,money)
   const cargo=new THREE.InstancedMesh(round,p.meat,72),cargoFat=new THREE.InstancedMesh(box,p.fat,72);cargo.castShadow=true;carry.add(cargo,cargoFat)
   const cashMaterial=mat('#74a58a'),cash=new THREE.InstancedMesh(round,cashMaterial,192),cashBands=new THREE.InstancedMesh(box,p.fur,192);cash.castShadow=true;money.add(cash,cashBands)
+  const till=new THREE.InstancedMesh(round,cashMaterial,192),tillBands=new THREE.InstancedMesh(box,p.fur,192);till.count=tillBands.count=0;till.castShadow=true;scene.add(till,tillBands)
   const flightMeat=new THREE.InstancedMesh(round,p.meat,200),flightFat=new THREE.InstancedMesh(box,p.fat,200),flightCash=new THREE.InstancedMesh(round,cashMaterial,100),flightBands=new THREE.InstancedMesh(box,p.fur,100)
-  for(const o of [cargo,cargoFat,cash,cashBands,flightMeat,flightFat,flightCash,flightBands]){o.frustumCulled=false;o.count=0}scene.add(flightMeat,flightFat,flightCash,flightBands)
+  for(const o of [cargo,cargoFat,cash,cashBands,stock,stockFat,till,tillBands,flightMeat,flightFat,flightCash,flightBands]){o.frustumCulled=false;o.count=0}scene.add(flightMeat,flightFat,flightCash,flightBands)
   const rangeRing=groundRing(0,0,2.9,p.navy);const rangeGeometry=new THREE.TorusGeometry(1,.008,5,64);geometry.push(rangeGeometry);rangeRing.geometry=rangeGeometry;rangeRing.visible=false
   const goalMarker=groundRing(0,0,1,p.gold);goalMarker.visible=false
   const bearViews=new Map<number,{actor:ReturnType<typeof createBear>;bar:THREE.Mesh;health:THREE.Group;warn:THREE.Mesh}>()
-  let bearAsset:GLTF|null=null,hunter:ReturnType<typeof createHunter>|null=null,disposed=false
+  let bearAsset:GLTF|null=null,hunter:ReturnType<typeof createHunter>|null=null,market:ReturnType<typeof createMarketView>|null=null,disposed=false
   const loadedAssets:GLTF[]=[]
   renderer.domElement.dataset.actors='loading'
   const load=(url:string)=>new GLTFLoader().loadAsync(url).then(asset=>{if(disposed)disposeAsset(asset);else loadedAssets.push(asset);return asset})
-  const ready=Promise.all([load(bearUrl),load(hunterUrl),load(axeUrl)]).then(([bear,person,axe])=>{if(disposed)return;bearAsset=bear;hunter=createHunter(person,axe);scene.add(hunter.root);renderer.domElement.dataset.actors='ready'})
+  const ready=Promise.all([load(bearUrl),load(hunterUrl),load(axeUrl)]).then(([bear,person,axe])=>{if(disposed)return;bearAsset=bear;market=createMarketView(person);scene.add(market.root);hunter=createHunter(person,axe);scene.add(hunter.root);renderer.domElement.dataset.actors='ready'})
   function disposeAsset(asset:GLTF){const gs=new Set<THREE.BufferGeometry>(),ms=new Set<THREE.Material>(),ts=new Set<THREE.Texture>();asset.scene.traverse(o=>{if(o instanceof THREE.Mesh){gs.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){ms.add(m);for(const value of Object.values(m))if(value instanceof THREE.Texture)ts.add(value)}}if(o instanceof THREE.SkinnedMesh)o.skeleton.dispose()});gs.forEach(g=>g.dispose());ms.forEach(m=>m.dispose());ts.forEach(t=>t.dispose())}
   function bearView(b:Bear){const actor=createBear(bearAsset!,b.elite?2.5:1.55+b.tier*.17);scene.add(actor.root)
     const health=new THREE.Group();scene.add(health);mesh(health,box,p.dark,0,0,0,2,.12,.1);const bar=mesh(health,box,p.red,0,0,.03,1.96,.1,.1)
@@ -97,8 +101,6 @@ export function createScene(host:HTMLElement) {
   }
   function removeBear(id:number){const v=bearViews.get(id);if(!v)return;v.actor.dispose();scene.remove(v.actor.root,v.health,v.warn);bearViews.delete(id)}
   const drops=new Map<number,THREE.Group>()
-  const traceGeo=new THREE.BoxGeometry(.08,.08,1);geometry.push(traceGeo);const traceMat=new THREE.MeshBasicMaterial({color:'#edbd53',toneMapped:false});materials.push(traceMat)
-  const tracePool=new THREE.InstancedMesh(traceGeo,traceMat,16);scene.add(tracePool);tracePool.frustumCulled=false
   const effectPool=new THREE.InstancedMesh(sphere,p.snow,160);scene.add(effectPool);effectPool.frustumCulled=false
   const footprintGeo=new THREE.CircleGeometry(.13,7);geometry.push(footprintGeo);const footprintMat=mat('#bfced0')
   const footprints=new THREE.InstancedMesh(footprintGeo,footprintMat,128);scene.add(footprints);let footIndex=0,footCount=0,lastFoot=0
@@ -114,25 +116,33 @@ export function createScene(host:HTMLElement) {
     light.position.set(focus.x-18,34,focus.z+17);light.target.position.copy(focus)
     for(const roof of stallRoofs)for(const part of roof.parts)part.visible=distance(g,{x:roof.x,z:8})>4
     if(hunter)renderer.domElement.dataset.hunterClip=hunter.update(g,dt,reduced.matches)
+    market?.update(g,dt)
     carry.position.set(g.x,0,g.z);carry.rotation.y=hunter?.root.rotation.y??g.yaw;carry.rotation.z=reduced.matches||!g.moving?0:Math.sin(g.time*9)*.025
     const pendingMeat=reduced.matches?0:g.transfers.filter(t=>t.kind==='pickup').length,pendingCash=reduced.matches?0:g.transfers.reduce((n,t)=>n+(t.kind==='cash'?t.amount:0),0)
     const count=Math.max(0,Math.min(72,g.progress.bag-pendingMeat));cargo.count=count;cargoFat.count=count
     function instance(o:THREE.InstancedMesh,i:number,pos:{x:number;y:number;z:number},sx:number,sy:number,sz:number,rot=0){dummy.position.set(pos.x,pos.y,pos.z);dummy.rotation.set(0,rot,0);dummy.scale.set(sx,sy,sz);dummy.updateMatrix();o.setMatrixAt(i,dummy.matrix)}
+    const delivered=g.progress.marketStock-g.transfers.filter(t=>t.kind==='sale').reduce((n,t)=>n+t.amount,0)
+    stock.count=stockFat.count=Math.max(0,Math.min(96,delivered))
+    for(let i=0;i<stock.count;i++){const pos={x:SELL.x-.8+(i%4)*.5,y:1.55+Math.floor(i/12)*.18,z:10.2+Math.floor(i%12/4)*.33};instance(stock,i,pos,.46,.15,.3);instance(stockFat,i,{...pos,y:pos.y+.08},.1,.02,.29)}
+    const paid=g.progress.marketCash-g.transfers.filter(t=>t.kind==='payment').reduce((n,t)=>n+t.amount,0)
+    till.count=tillBands.count=cashCount(Math.max(0,paid));cashSign.visible=g.progress.marketCash>0
+    for(let i=0;i<till.count;i++){const slot=cashSlot(i),pos={x:CASH_DESK.x+slot.x,y:slot.y,z:CASH_DESK.z+slot.z};instance(till,i,pos,.5,.105,.29);instance(tillBands,i,{...pos,y:pos.y+.055},.1,.015,.3)}
     for(let i=0;i<count;i++){const pos=meatSlot(i);instance(cargo,i,pos,.48,.17,.4);instance(cargoFat,i,{...pos,y:pos.y+.09},.12,.025,.39)}
     const moneyTarget=new THREE.Vector3(g.x+1.7,0,g.z+.35);if(money.position.distanceTo(moneyTarget)>8||reduced.matches)money.position.copy(moneyTarget);else money.position.lerp(moneyTarget,1-Math.exp(-dt*12))
     const bundles=cashCount(Math.max(0,g.progress.coins-pendingCash));cash.count=bundles;cashBands.count=bundles
     for(let i=0;i<bundles;i++){const pos=cashSlot(i);pos.y+=reduced.matches||!g.moving?0:Math.sin(g.time*9-i*.14)*.025;instance(cash,i,pos,.5,.105,.29);instance(cashBands,i,{...pos,y:pos.y+.055},.1,.015,.3)}
     let meatFlights=0,cashFlights=0;carry.updateMatrixWorld(true)
     if(!reduced.matches)for(const t of g.transfers){if(t.start>g.time)continue;const progress=flightProgress(t,g.time),slot=meatSlot(t.slot),top=cashSlot(Math.max(0,bundles)),end=new THREE.Vector3(slot.x,slot.y,slot.z);carry.localToWorld(end)
-      if(t.kind==='cash'){const pos=arc({x:t.x,y:1.5,z:t.z},{x:money.position.x+top.x,y:top.y,z:money.position.z+top.z},progress,2);instance(flightCash,cashFlights,pos,.5,.105,.29,progress*Math.PI*2);instance(flightBands,cashFlights,{...pos,y:pos.y+.06},.1,.015,.3,progress*Math.PI*2);cashFlights++}
-      else {const pos=t.kind==='pickup'?arc({x:t.x,y:.25,z:t.z},end,progress,1.8):arc({x:t.x+slot.x,y:slot.y,z:t.z+slot.z},{x:SELL.x,y:1.5,z:SELL.z+1.5},progress,1.2);instance(flightMeat,meatFlights,pos,.48,.17,.4,progress*Math.PI);instance(flightFat,meatFlights,{...pos,y:pos.y+.09},.12,.025,.39,progress*Math.PI);meatFlights++}
+      if(t.kind==='cash'||t.kind==='payment'){const to=t.kind==='payment'?{x:CASH_DESK.x,y:cashSlot(till.count).y,z:CASH_DESK.z}:{x:money.position.x+top.x,y:top.y,z:money.position.z+top.z};const pos=arc({x:t.x,y:1.2,z:t.z},to,progress,1.1);instance(flightCash,cashFlights,pos,.5,.105,.29,progress*Math.PI);instance(flightBands,cashFlights,{...pos,y:pos.y+.06},.1,.015,.3,progress*Math.PI);cashFlights++}
+      else {const customer=g.customers.find(c=>c.id===t.customerId),to=t.kind==='order'?{x:customer?.x??-8.6,y:1.1,z:customer?.z??7.8}:{x:SELL.x,y:1.55,z:10.2};const pos=t.kind==='pickup'?arc({x:t.x,y:.25,z:t.z},end,progress,1.8):arc({x:t.x+(t.kind==='sale'?slot.x:0),y:t.kind==='sale'?slot.y:1.55,z:t.z+(t.kind==='sale'?slot.z:0)},to,progress,.7);instance(flightMeat,meatFlights,pos,.48,.17,.4,progress*Math.PI);instance(flightFat,meatFlights,{...pos,y:pos.y+.09},.12,.025,.39,progress*Math.PI);meatFlights++}
     }
     flightMeat.count=flightFat.count=meatFlights;flightCash.count=flightBands.count=cashFlights
-    for(const o of [cargo,cargoFat,cash,cashBands,flightMeat,flightFat,flightCash,flightBands])o.instanceMatrix.needsUpdate=true
+    for(const o of [cargo,cargoFat,cash,cashBands,stock,stockFat,till,tillBands,flightMeat,flightFat,flightCash,flightBands])o.instanceMatrix.needsUpdate=true
+    renderer.domElement.dataset.customers=String(g.customers.length);renderer.domElement.dataset.leavingCustomers=String(g.customers.filter(c=>c.mode==='leaving').length);renderer.domElement.dataset.marketStock=String(g.progress.marketStock);renderer.domElement.dataset.marketCash=String(g.progress.marketCash);renderer.domElement.dataset.tillBundles=String(till.count)
     renderer.domElement.dataset.cargo=String(count);renderer.domElement.dataset.cashBundles=String(bundles);renderer.domElement.dataset.flyingMeat=String(meatFlights);renderer.domElement.dataset.flyingCash=String(cashFlights);renderer.domElement.dataset.cashX=money.position.x.toFixed(2)
     barriers.forEach((o,i)=>o.visible=g.progress.zone<i+1);regionSigns.forEach((o,i)=>o.visible=i<=g.progress.zone)
     goalMarker.visible=g.phase==='playing'&&g.progress.bag>=capacity(g.progress);goalMarker.position.set(SELL.x,.1,SELL.z);goalMarker.scale.setScalar(2.9+(reduced.matches?0:Math.sin(g.time*4)*.12));goalMarker.rotation.x=-Math.PI/2
-    rangeRing.visible=g.target>=0&&g.phase==='playing';rangeRing.position.set(g.x,.06,g.z);rangeRing.scale.setScalar(g.progress.levels.weapon>=3?7:2.9)
+    rangeRing.visible=g.target>=0&&g.phase==='playing';rangeRing.position.set(g.x,.06,g.z);rangeRing.scale.setScalar(2.9)
     let dying=0
     if(bearAsset)for(const b of g.bears){const dead=b.mode==='dead',age=14-b.timer,visible=distance(g,b)<30&&(!dead||deathPose(age).visible);if(!visible){removeBear(b.id);continue}const v=bearViews.get(b.id)??bearView(b)
       v.actor.update(b,dt);if(dead)dying++
@@ -142,7 +152,6 @@ export function createScene(host:HTMLElement) {
     renderer.domElement.dataset.dyingBears=String(dying)
     const dropIds=new Set(g.drops.map(d=>d.id));for(const [id,o]of drops)if(!dropIds.has(id)){scene.remove(o);drops.delete(id)}
     for(const drop of g.drops){if(g.time<drop.readyAt)continue;let o=drops.get(drop.id);if(!o){o=new THREE.Group();for(let i=0;i<3;i++){mesh(o,round,p.meat,(i-1)*.38,.2+(i%2)*.13,0,.55,.2,.7);mesh(o,round,p.fat,(i-1)*.38,.31+(i%2)*.13,0,.16,.035,.5)}scene.add(o);drops.set(drop.id,o)}o.position.set(drop.x,reduced.matches?0:Math.sin(g.time*3+drop.id)*.08,drop.z);o.rotation.y=.5;o.scale.setScalar(reduced.matches?1:smooth((g.time-drop.readyAt)/.2))}
-    tracePool.count=Math.min(16,g.traces.length);g.traces.slice(0,16).forEach((t,i)=>{dummy.position.set((t.x+t.tx)/2,1.25,(t.z+t.tz)/2);dummy.rotation.set(0,Math.atan2(t.tx-t.x,t.tz-t.z),0);dummy.scale.set(1,1,Math.hypot(t.tx-t.x,t.tz-t.z));dummy.updateMatrix();tracePool.setMatrixAt(i,dummy.matrix)});tracePool.instanceMatrix.needsUpdate=true
     effectPool.count=reduced.matches?0:Math.min(160,g.effects.length*6);const color=new THREE.Color();for(let i=0;i<effectPool.count;i++){const e=g.effects[Math.floor(i/6)],n=i%6,a=n*2.4,age=.6-e.life;dummy.position.set(e.x+Math.cos(a)*age*2,.4+Math.sin(age*4)*.8,e.z+Math.sin(a)*age*2);dummy.rotation.set(0,0,0);dummy.scale.setScalar(e.kind==='coin'?.13:.08);dummy.updateMatrix();effectPool.setMatrixAt(i,dummy.matrix);effectPool.setColorAt(i,color.set(e.kind==='coin'?'#efbd59':e.kind==='pickup'?'#c47773':'#eff9f5'))}effectPool.instanceMatrix.needsUpdate=true;if(effectPool.instanceColor)effectPool.instanceColor.needsUpdate=true
     if(g.moving&&g.time-lastFoot>.16){lastFoot=g.time;dummy.position.set(g.x+Math.cos(g.yaw)*(footIndex%2?.2:-.2),.065,g.z-Math.sin(g.yaw)*(footIndex%2?.2:-.2));dummy.rotation.set(-Math.PI/2,0,-g.yaw);dummy.scale.set(.7,1.4,1);dummy.updateMatrix();footprints.setMatrixAt(footIndex++%128,dummy.matrix);footCount=Math.min(128,footCount+1);footprints.instanceMatrix.needsUpdate=true}footprints.count=footCount
     flame.scale.y=reduced.matches?1.2:1.2+Math.sin(g.time*14)*.15;flakes.visible=!reduced.matches;for(let i=0;i<240;i++){flakePositions[i*3]=focus.x-23+(i*7.13+g.time*.22)%46;flakePositions[i*3+1]=14-(i*.37+g.time*.7)%14;flakePositions[i*3+2]=focus.z-25+(i*11.7)%50}flakesGeo.attributes.position.needsUpdate=true
@@ -150,6 +159,6 @@ export function createScene(host:HTMLElement) {
   }
   const raycaster=new THREE.Raycaster(),plane=new THREE.Plane(new THREE.Vector3(0,1,0),0)
   function project(clientX:number,clientY:number){const rect=renderer.domElement.getBoundingClientRect();raycaster.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-(clientY-rect.top)/rect.height*2+1),camera);const hit=new THREE.Vector3();return raycaster.ray.intersectPlane(plane,hit)?{x:hit.x,z:hit.z}:null}
-  function dispose(){disposed=true;observer.disconnect();renderer.setAnimationLoop(null);for(const id of bearViews.keys())removeBear(id);hunter?.dispose();loadedAssets.forEach(disposeAsset);geometry.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());for(const i of [trunks,leaves,caps,stones,drifts,grass,cargo,cargoFat,cash,cashBands,flightMeat,flightFat,flightCash,flightBands,tracePool,effectPool,footprints])i.dispose();light.shadow.dispose();renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove()}
+  function dispose(){disposed=true;observer.disconnect();renderer.setAnimationLoop(null);for(const id of bearViews.keys())removeBear(id);hunter?.dispose();market?.dispose();loadedAssets.forEach(disposeAsset);geometry.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());for(const i of [trunks,leaves,caps,stones,drifts,grass,cargo,cargoFat,cash,cashBands,stock,stockFat,till,tillBands,flightMeat,flightFat,flightCash,flightBands,effectPool,footprints])i.dispose();light.shadow.dispose();renderer.dispose();renderer.forceContextLoss();renderer.domElement.remove()}
   return {renderer,ready,render,project,dispose}
 }

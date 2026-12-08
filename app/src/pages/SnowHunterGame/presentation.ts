@@ -7,7 +7,7 @@ export function createPresentation() {
   const angle=(a:number,b:number,t:number)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t
   function beforeStep(g:State) {
     if(source!==g){source=g;display=undefined}
-    previous={...g,bears:g.bears.map(b=>({...b}))}
+    previous={...g,bears:g.bears.map(b=>({...b})),customers:g.customers.map(c=>({...c}))}
   }
   function sample(g:State,alpha:number) {
     if(source!==g){source=g;previous=undefined;display=undefined}
@@ -21,7 +21,8 @@ export function createPresentation() {
     const t=Math.max(0,Math.min(1,alpha))
     display.time=mix(old.time,g.time,t);display.x=mix(old.x,g.x,t);display.z=mix(old.z,g.z,t)
     display.yaw=angle(old.yaw,g.yaw,t)
-    display.swing=old.attackSerial===g.attackSerial?mix(old.swing,g.swing,t):attackDuration(g.progress.levels.weapon>=3)
+    display.swing=old.attackSerial===g.attackSerial?mix(old.swing,g.swing,t):attackDuration()
+    display.customers=g.customers.map(c=>{const from=old.customers.find(p=>p.id===c.id);return from?{...c,x:mix(from.x,c.x,t),z:mix(from.z,c.z,t),yaw:angle(from.yaw,c.yaw,t),timer:from.mode===c.mode?mix(from.timer,c.timer,t):c.timer}:c})
     display.bears=g.bears.map(b=>{
       const from=old.bears.find(p=>p.id===b.id)
       if(!from||from.mode==='dead'&&b.mode!=='dead')return b
