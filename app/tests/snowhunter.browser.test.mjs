@@ -17,6 +17,46 @@ const shot=name=>page.screenshot({path:join(tmpdir(),`snowhunter-${name}.png`),f
 const move=async(key,ms)=>{await page.keyboard.down(key);await page.clock.runFor(ms);await page.keyboard.up(key);await page.clock.runFor(120)}
 const start=async()=>{await page.getByRole('button',{name:/^(사냥 시작|탐험 이어하기)$/}).click();await page.clock.runFor(150)}
 
+test('physical WASD works with Korean IME and still animates with reduced motion enabled',async()=>{
+  await page.emulateMedia({reducedMotion:'reduce'});await goto();await start()
+  const press=(code,key,type)=>page.evaluate(({code,key,type})=>window.dispatchEvent(new KeyboardEvent(type,{code,key,bubbles:true,isComposing:true})),{code,key,type})
+  const origin={x:Number(await stat('x')),z:Number(await stat('z'))}
+  for(const [code,key,axis,sign] of [['KeyW','ㅈ','z',-1],['KeyS','ㄴ','z',1],['KeyA','ㅁ','x',-1],['KeyD','ㅇ','x',1]]){
+    const before=Number(await stat(axis));await press(code,key,'keydown');await page.clock.runFor(400)
+    assert.ok((Number(await stat(axis))-before)*sign>1,'physical key must move even when event.key is Korean')
+    assert.match(await page.locator('.snow-viewport canvas').getAttribute('data-hunter-clip'),/Walking|Running/)
+    await press(code,key,'keyup');await page.clock.runFor(450);const stopped=await stat(axis);await page.clock.runFor(250);assert.equal(await stat(axis),stopped)
+  }
+  assert.ok(Math.abs(Number(await stat('x'))-origin.x)<.2);assert.ok(Math.abs(Number(await stat('z'))-origin.z)<.2)
+  await page.keyboard.press('p');await page.getByRole('button',{name:'계속 사냥하기',exact:true}).click();await page.keyboard.down('w');await page.clock.runFor(350)
+  assert.ok(Number(await stat('z'))<origin.z-1);await page.keyboard.up('w')
+})
+
+test('reduced motion keeps authored walking and attacks deforming the visible character mesh',async()=>{
+  await page.goto(base)
+  const result=await page.evaluate(async()=>{
+    const [THREE,{GLTFLoader},{createHunter},engine]=await Promise.all([import('/node_modules/.vite/deps/three.js'),import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js'),import('/src/pages/SnowHunterGame/hunter.ts'),import('/src/pages/SnowHunterGame/engine.ts')])
+    const loader=new GLTFLoader(),[person,axe]=await Promise.all([loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter.glb'),loader.loadAsync('/src/pages/SnowHunterGame/assets/hunter-axe.glb')])
+    const actor=createHunter(person,axe),g=engine.createState();g.yaw=0;g.bears=[];g.phase='playing';actor.update(g,0,true)
+    let left,right,hand;actor.root.traverse(o=>{if(o.name==='footl')left=o;if(o.name==='footr')right=o;if(o.name==='handslotr')hand=o})
+    const local=o=>actor.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()))
+    const meshes=[];actor.root.traverse(o=>{if(o.isSkinnedMesh)meshes.push(o)})
+    const vertices=()=>meshes.flatMap(mesh=>{mesh.skeleton.update();return Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>actor.root.worldToLocal(mesh.getVertexPosition(i,new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)))})
+    const initial=vertices(),ids=initial.flatMap((p,i)=>p.y<1?[i]:[]),legs=[],hands=[];let deformation=0
+    for(let i=0;i<100;i++){
+      g.z+=2/60;g.moving=true;g.swing=i>=50?Math.max(0,engine.attackDuration(false)-(i-50)/60):0;if(i===50)g.attackSerial++
+      actor.update(g,1/60,true);legs.push(local(left).z-local(right).z);hands.push(local(hand).toArray())
+      const current=vertices();for(const id of ids)deformation=Math.max(deformation,initial[id].distanceTo(current[id]))
+    }
+    const paused=vertices().map(p=>p.toArray());actor.update(g,0,true);const pausedAgain=vertices().map(p=>p.toArray());actor.dispose()
+    return {legs,hands,deformation,paused,pausedAgain,clips:person.animations.map(c=>c.name),vertices:ids.length}
+  })
+  assert.ok(result.clips.includes('Walking_A'));assert.ok(result.vertices>30)
+  assert.ok(Math.max(...result.legs)-Math.min(...result.legs)>.5,'both feet must visibly alternate even in reduced-motion mode')
+  assert.ok(result.deformation>.25,'the skinned mesh must move, not only detached bones')
+  assert.notDeepEqual(result.hands[55],result.hands[70]);assert.deepEqual(result.paused,result.pausedAgain)
+})
+
 test('home card opens a real 3D outpost; responsive menu and HUD fit desktop and mobile',async()=>{
   await page.goto(base);await page.locator('a.game-card[href="#/game/snowhunter"]').click();await ready();await page.clock.runFor(150)
   assert.ok(await page.locator('.snow-viewport canvas').evaluate(c=>!!c.getContext('webgl2')));await shot('menu-desktop');await start();await shot('camp-desktop')
@@ -89,7 +129,7 @@ test('the imported skeleton moves its limbs and the rifle points toward the aime
     actor.update(g,0,false);g.moving=true;g.z+=.53;actor.update(g,.1,false);const first=hand();g.z+=1.59;actor.update(g,.3,false);const second=hand()
     g.moving=false;g.progress.levels.weapon=3;g.target=1;g.bears=[{...g.bears[0],id:1,x:g.x,z:g.z+5}];actor.update(g,.2,false);actor.update(g,.3,false)
     const rifle=actor.root.getObjectByName('hunter-rifle'),q=rifle.getWorldQuaternion(new THREE.Quaternion()),barrel=new THREE.Vector3(1,0,0).applyQuaternion(q).toArray()
-    actor.update(g,.2,true);const still=hand();actor.update(g,.4,true);const stillAgain=hand();actor.dispose();return {first,second,barrel,still,stillAgain}
+    actor.update(g,.2,true);const still=hand();actor.update(g,0,true);const stillAgain=hand();actor.dispose();return {first,second,barrel,still,stillAgain}
   })
   assert.notDeepEqual(result.first,result.second);assert.ok(result.barrel[2]>.7,JSON.stringify(result.barrel));assert.deepEqual(result.still,result.stillAgain)
 })

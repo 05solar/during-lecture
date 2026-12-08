@@ -22,6 +22,8 @@ function Icon({name}:{name:IconName}) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
 }
 const snapshot=(g:State)=>({...g,progress:structuredClone(g.progress)})
+// Physical key locations work with Korean IME, Caps Lock and other layouts.
+const keyboardKey=(e:KeyboardEvent)=>(e.code.startsWith('Key')?e.code.slice(3):e.key).toLowerCase()
 export default function SnowHunterGame() {
   const game=useRef<State>();if(!game.current)game.current=createState(loadProgress())
   const [ui,setUi]=useState(()=>snapshot(game.current!)),[loaded,setLoaded]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0),[reset,setReset]=useState(false)
@@ -61,7 +63,7 @@ export default function SnowHunterGame() {
             presentation.beforeStep(g);step(g,STEP,dx,dz);if(g.phase==='ready')g.time+=STEP;acc-=STEP
           }
         }
-        if(previousPhase!==g.phase){previousPhase=g.phase;clear();sync()}
+        if(previousPhase!==g.phase){previousPhase=g.phase;if(g.phase!=='playing')clear();sync()}
         if(g.shotSerial!==shots)tone('shot');if(g.sellSerial!==sales)tone('sell');if(g.hitSerial!==hits)tone('hit')
         scene!.render(presentation.sample(g,acc/STEP))
         if(now-lastUi>100){sync();lastUi=now}
@@ -75,13 +77,14 @@ export default function SnowHunterGame() {
   useEffect(()=>()=>{void audio.current?.close().catch(()=>{})},[])
   useEffect(()=>{
     const down=(e:KeyboardEvent)=>{
-      const key=e.key.toLowerCase(),g=game.current!
+      if(e.ctrlKey||e.metaKey||e.altKey)return
+      const key=keyboardKey(e),g=game.current!
       if(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].includes(key)&&g.phase==='playing'){e.preventDefault();input.current.keys.add(key);input.current.target=null}
       if((key==='p'||key==='escape')&&!e.repeat){e.preventDefault();if(g.phase==='playing')pause();else if(g.phase==='paused'||g.phase==='shop'){g.phase='playing';clear();sync();stage.current?.focus()}}
       if(key==='e'&&g.phase==='playing'){openShop(g);clear();sync()}
       if(key==='tab'&&panel.current){const nodes=panel.current.querySelectorAll<HTMLElement>('button:not(:disabled),a[href]'),first=nodes[0],last=nodes[nodes.length-1];if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}}
     }
-    const up=(e:KeyboardEvent)=>input.current.keys.delete(e.key.toLowerCase())
+    const up=(e:KeyboardEvent)=>input.current.keys.delete(keyboardKey(e))
     window.addEventListener('keydown',down);window.addEventListener('keyup',up)
     return()=>{window.removeEventListener('keydown',down);window.removeEventListener('keyup',up)}
   },[clear,pause,sync])

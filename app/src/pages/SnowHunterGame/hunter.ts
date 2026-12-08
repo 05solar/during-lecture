@@ -10,6 +10,9 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
   const bounds=new THREE.Box3().setFromObject(model),scale=2.7/bounds.getSize(new THREE.Vector3()).y
   model.scale.multiplyScalar(scale);model.position.y=-bounds.min.y*scale;root.add(model)
   model.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=true;o.receiveShadow=true}})
+  // The trailing cape covered both legs in the gameplay camera. Keep the
+  // authored body/leg meshes unobstructed so the actual footwork is readable.
+  const cape=model.getObjectByName('Rogue_Cape');if(cape)cape.visible=false
   const bone=(name:string)=>{let result:THREE.Object3D|undefined;model.traverse(o=>{if(o.name.replace(/[_.]/g,'').toLowerCase()===name)result=o});return result}
   const hand=bone('handslotr');if(!hand)throw new Error('Hunter right hand slot missing')
   const axe=axeAsset.scene;axe.name='hunter-axe';hand.add(axe);axe.traverse(o=>{if(o instanceof THREE.Mesh)o.castShadow=true})
@@ -63,22 +66,23 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
     const desired=target||attacking?heldAim:travel>.001?Math.atan2(dx,dz):facing
     const turn=angle(facing,desired)*(1-Math.exp(-14*dt))
     facing+=Math.max(-9*dt,Math.min(9*dt,turn));lastAttack=g.attackSerial
-    if(reduced){moveWeight=0;runWeight=0;measuredSpeed=0;facing=desired}
     const side=travel>.001?(dx*Math.cos(facing)-dz*Math.sin(facing))/travel:0,forward=travel>.001?(dx*Math.sin(facing)+dz*Math.cos(facing))/travel:1
     const directions={forward:Math.max(0,forward),back:Math.max(0,-forward),left:Math.max(0,side),right:Math.max(0,-side)},sum=Object.values(directions).reduce((a,b)=>a+b,0)||1
     for(const key of Object.keys(locomotion) as (keyof typeof locomotion)[])locomotion[key]=approach(locomotion[key],directions[key]/sum,18,dt)
     // Distances calibrated from the authored feet during their planted phase.
     const stride=(1-runWeight)*1.45+runWeight*(3.2-.4*(locomotion.left+locomotion.right))
-    if(!reduced)gaitPhase=(gaitPhase+travel/stride)%1
-    aimWeight=reduced?(ranged?1:0):approach(aimWeight,ranged?1:0,14,dt)
-    combatWeight=reduced?(attacking||target?1:0):approach(combatWeight,attacking||target?1:0,10,dt)
+    // Locomotion and attack poses communicate gameplay. Reduced motion removes
+    // decorative effects in scene.ts, never the character's actual footwork.
+    gaitPhase=(gaitPhase+travel/stride)%1
+    aimWeight=approach(aimWeight,ranged?1:0,14,dt)
+    combatWeight=approach(combatWeight,attacking||target?1:0,10,dt)
     const duration=attackDuration(ranged),elapsed=duration-g.swing
-    const attackWeight=attacking?(reduced?1:smooth(elapsed/(ranged?.045:.09))*smooth(g.swing/(ranged?.09:.16))):0
+    const attackWeight=attacking?smooth(elapsed/(ranged?.045:.09))*smooth(g.swing/(ranged?.09:.16)):0
     const plantedAttack=attackWeight*(1-moveWeight)*(ranged?0:.65)
     const upperBase=(1-attackWeight)*(1-aimWeight)*(1-combatWeight),lowerBase=1-plantedAttack
     for(const layer of layers.values()){layer.lower.setEffectiveWeight(0);layer.upper.setEffectiveWeight(0)}backRun.setEffectiveWeight(0)
-    const phase=reduced?0:gaitPhase,walk=layers.get('Walking_A')!,running=layers.get('Running_A')!
-    sample('Idle',reduced?0:poseTime%layers.get('Idle')!.duration,(1-moveWeight)*lowerBase,(1-moveWeight)*upperBase)
+    const phase=gaitPhase,walk=layers.get('Walking_A')!,running=layers.get('Running_A')!
+    sample('Idle',poseTime%layers.get('Idle')!.duration,(1-moveWeight)*lowerBase,(1-moveWeight)*upperBase)
     sample('Walking_A',phase*walk.duration,moveWeight*locomotion.forward*(1-runWeight)*lowerBase,moveWeight*(1-runWeight)*upperBase)
     sample('Running_A',phase*running.duration,moveWeight*locomotion.forward*runWeight*lowerBase,moveWeight*runWeight*upperBase)
     // Align the support foot, measured from the posed rig, before blending
@@ -93,10 +97,10 @@ export function createHunter(asset:GLTF,axeAsset:GLTF) {
       // Melee contact is at 60% of the source clip. Trim the gun's repeated
       // raise/lower section so each shot recoils from the existing aimed pose.
       const phase=ranged?(elapsed<impact?.22+.03*elapsed/impact:.25+.5*(elapsed-impact)/(duration-impact)):(elapsed<impact?.6*elapsed/impact:.6+.4*(elapsed-impact)/(duration-impact))
-      sample(name,(reduced?.6:clamp01(phase))*clip.duration,plantedAttack,attackWeight)
+      sample(name,clamp01(phase)*clip.duration,plantedAttack,attackWeight)
     }
     // PropertyMixer can skip writes for an unchanged sample; remove last frame's
-    // procedural correction first so paused/reduced-motion poses cannot drift.
+    // procedural correction first so a paused pose cannot drift.
     spine.quaternion.copy(uncompensatedSpine);mixer.update(0);uncompensatedSpine.copy(spine.quaternion)
     // The source upper-body poses were authored on rotated hips. Preserve that
     // orientation at the spine while the legs independently walk or strafe.

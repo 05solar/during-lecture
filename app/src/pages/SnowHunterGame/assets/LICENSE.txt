@@ -12,8 +12,10 @@ Source: https://kaylousberg.itch.io/kaykit-adventurers
 Repository: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
 Pinned revision: 672074b73ba276876a19e8816ecdc5241817ab47
 License: CC0 1.0 Universal. Full notice in KayKit-LICENSE.txt.
-Files: Characters/gltf/Rogue_Hooded.glb and Assets/gltf/axe_1handed.gltf, its buffer and texture.
+Files: Characters/gltf/Rogue.glb and Assets/gltf/axe_1handed.gltf, its buffer and texture.
+Character refreshed: 2026-12-08. Hoodless Rogue with authored Walking_A, Running_A, strafing and backward locomotion.
 Changes: retain nine required animation clips, remove unused accessories, prune unused buffers, embed axe texture and package as GLB. Runtime scaling, hand attachment, upper/lower-body masking, directional gait blending and attack retiming.
+Runtime: hide Rogue_Cape so the legs remain visible from the gameplay camera.
 Reproduction: python prepare-assets.py (downloads the pinned creator files).
 
 The camp, rifle, landscape, cargo/money meshes, bear death choreography and cover SVG are original code-created assets for this project.

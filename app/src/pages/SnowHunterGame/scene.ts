@@ -143,7 +143,7 @@ export function createScene(host:HTMLElement) {
     if(bearAsset)for(const b of g.bears){const dead=b.mode==='dead',age=14-b.timer,pose=deathPose(reduced.matches?1:age),visible=distance(g,b)<30&&(!dead||age<1.85);if(!visible){removeBear(b.id);continue}const v=bearViews.get(b.id)??bearView(b)
       v.root.position.set(b.x,dead?-pose.sink:b.hit>0?.06:0,b.z);v.root.rotation.y=b.yaw;v.pivot.rotation.z=dead?pose.roll:0;if(dead)dying++
       const animation=dead?'Death':b.mode==='warn'?'Roar':b.mode==='walk'?'Walk':'Idle';if(v.active!==animation){v.actions[v.active]?.stop();v.actions[animation]?.reset().setLoop(dead?THREE.LoopOnce:THREE.LoopRepeat,dead?1:Infinity).play();v.actions[animation].clampWhenFinished=dead;v.active=animation}
-      if(dead){v.actions.Death.time=reduced.matches?1:age;v.mixer.update(0)}else if(reduced.matches){v.actions[animation].time=0;v.mixer.update(0)}else v.mixer.update(dt)
+      if(dead){v.actions.Death.time=reduced.matches?1:age;v.mixer.update(0)}else v.mixer.update(dt)
       v.health.visible=b.hp<b.maxHp&&b.hp>0;v.health.position.set(b.x,b.elite?3.4:2.6+b.tier*.2,b.z);v.bar.scale.x=1.96*Math.max(0,b.hp/b.maxHp)
       v.warn.visible=b.mode==='warn';v.warn.position.set(b.x,.08,b.z);v.warn.scale.setScalar((b.elite?2.5:1.8)*(1-b.timer*.3))
     }
